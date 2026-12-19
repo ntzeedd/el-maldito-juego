@@ -1,0 +1,33 @@
+EL MALDITO JUEGO
+================
+Doble clic en ElMalditoJuego.exe y a jugar. No hay que instalar nada.
+
+CONTROLES (todas se pueden cambiar en Opciones > Controles)
+  WASD / Flechas ... moverse
+  Clic izquierdo / Espacio ... atacar (el arma gira hacia el mouse)
+  Shift ........... dash (invulnerable un instante; gasta aguante / mana)
+  Q ............... habilidad de clase (se carga pegando)
+  R ............... pocion de vida rapida     F ... pocion de efecto
+  E ............... interactuar (hablar, abrir, entrar, pescar, girar la tragaperras)
+  I / Tab / C ..... inventario con estadisticas y atributos      J ... libro de misiones
+  1 / 2 / 3 ....... pociones rapidas
+  P / Esc ......... pausa             F11 ... pantalla completa      F3 ... FPS
+
+OPCIONES (menu principal o pausa): teclas, volumen, graficos Bajo/Medio/Alto,
+resolucion de ventana (hasta 1920x1080), escalado (nitido / pixel exacto) y limite de FPS (30 / 60 / 120 / 144 / sin limite).
+La ventana se puede estirar con el mouse: el juego se escala sin deformarse.
+
+ATRIBUTOS (en el inventario, panel derecho): Fuerza, Vitalidad, Agilidad, Espiritu, Defensa y el propio de tu clase.
+Cada nivel da 1 punto; la ventana muestra en verde cuanto cambia cada estadistica.
+
+CLASES
+  Guerrero: armadura pesada y derribo (Temple).      Mago: mana y esferas que explotan (Intelecto).
+  Druida: se regenera y roba vida (Naturaleza).      Asesino: criticos, esquiva y golpe por la espalda (Precision).
+  Tirador: carcaj que se recarga solo (Punteria).    Ver todo en Inventario > Ficha de clase.
+
+TU PARTIDA se guarda sola (carpeta ElMalditoJuego dentro de AppData\Roaming).
+OJO: la muerte es permanente: si morís, se pierde la partida.
+
+Si Windows muestra "SmartScreen": clic en "Más información" y luego "Ejecutar de todas formas"
+(pasa con cualquier juego nuevo sin firma digital).
+Si el juego no abre, buscá el archivo error.log en AppData\Roaming\ElMalditoJuego.

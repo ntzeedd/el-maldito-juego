@@ -1,0 +1,32 @@
+# --- Entornos virtuales (los crean Crear-EXE.bat y Probar-Sin-Compilar.bat)
+.build-venv/
+.play-venv/
+venv/
+.venv/
+
+# --- Compilacion / entrega (PyInstaller y Crear-EXE.bat)
+build/
+dist/
+Entrega/
+*.zip
+*.spec
+
+# --- Python
+__pycache__/
+*.py[cod]
+
+# --- Registros y opciones locales del jugador
+error.log
+crash-nativo.log
+*.log
+opciones.json
+
+# --- Editores y sistema
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini

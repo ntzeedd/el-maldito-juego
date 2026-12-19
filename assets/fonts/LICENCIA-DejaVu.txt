@@ -1,0 +1,3 @@
+Fuentes DejaVu Sans / DejaVu Sans Bold (c) Bitstream, Inc. y Tavmjong Bah.
+Licencia libre (Bitstream Vera + dominio público): permite uso y redistribucion, incluso comercial.
+https://dejavu-fonts.github.io/License.html
