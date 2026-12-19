@@ -10,7 +10,7 @@ Para agregar una accion nueva: sumala a ACTIONS (+ ALIAS si tiene teclas fijas) 
 import json, os
 import pygame
 from . import core
-from .core import save_dir
+from .core import save_dir, web_persist
 
 # (id, nombre visible, tecla por defecto)
 ACTIONS = [
@@ -101,6 +101,7 @@ class Settings:
                                res=self.res, fps=self.fps, fullscreen=self.fullscreen, show_fps=self.show_fps, scale_mode=self.scale_mode, lighting=self.lighting, view=self.view), f, indent=1)
         except OSError:
             pass
+        web_persist(self.path)                       # solo en la version web (localStorage)
 
     # ---- teclas
     def key(self, action):

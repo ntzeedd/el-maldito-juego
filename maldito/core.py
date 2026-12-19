@@ -11,13 +11,69 @@ def res(rel):
     return os.path.join(base, rel)
 
 
+# VERSION WEB (Pygbag / WebAssembly, ver web/main.py): no hay %APPDATA% ni disco real. Los archivos van al sistema
+# de archivos en memoria del navegador y partida.json / opciones.json se copian a localStorage para no perderlos al
+# recargar la pagina. En Windows (WEB = False) nada de esto se usa.
+WEB = sys.platform == "emscripten"
+_WEB_FILES = ("partida.json", "opciones.json")
+_web_restored = False
+
+
+def _web_storage():
+    try:
+        import platform                         # en Pygbag, platform.window es el objeto window de JavaScript
+        return platform.window.localStorage
+    except Exception:
+        return None
+
+
+def web_persist(path):
+    """Solo en la web: copia el archivo (o su borrado) a localStorage. En Windows no hace nada."""
+    if not WEB or os.path.basename(path) not in _WEB_FILES:
+        return
+    ls = _web_storage()
+    if ls is None:
+        return
+    key = "ElMalditoJuego/" + os.path.basename(path)
+    try:
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                ls.setItem(key, f.read())
+        else:
+            ls.removeItem(key)
+    except Exception:
+        pass
+
+
+def _web_restore(d):
+    """Solo en la web, una vez al arrancar: trae de localStorage las partidas y opciones guardadas."""
+    global _web_restored
+    _web_restored = True
+    ls = _web_storage()
+    if ls is None:
+        return
+    for name in _WEB_FILES:
+        try:
+            txt = ls.getItem("ElMalditoJuego/" + name)
+            if txt:
+                with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                    f.write(str(txt))
+        except Exception:
+            pass
+
+
 def save_dir():
-    base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    if WEB:
+        base = os.path.expanduser("~") or "/tmp"
+    else:
+        base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".local", "share")
     d = os.path.join(base, "ElMalditoJuego")
     try:
         os.makedirs(d, exist_ok=True)
     except OSError:
         d = os.path.expanduser("~")
+    if WEB and not _web_restored:
+        _web_restore(d)
     return d
 
 
@@ -33,6 +89,8 @@ def log_error(msg, where=""):
         head = "\n===== %s | v%s | %s =====\n" % (_t.strftime("%Y-%m-%d %H:%M:%S"), VERSION, where)
         with open(p, "w", encoding="utf-8") as f:
             f.write(old + head + msg)
+        if WEB:                                  # en el navegador el log no se ve: tambien va a la consola (F12)
+            print(head + msg)
         return p
     except Exception:
         return None

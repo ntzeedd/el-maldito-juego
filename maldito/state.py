@@ -1,7 +1,7 @@
 """Estado global (G): formulas de stats, equipo, perks, guardado."""
 import json, os, random
 from . import data
-from .core import save_dir
+from .core import save_dir, web_persist
 
 D = data
 
@@ -417,6 +417,7 @@ class State:
                 json.dump({k: getattr(self, k) for k in self.FIELDS}, f, ensure_ascii=False)
         except OSError:
             pass
+        web_persist(self.path())                     # solo en la version web (localStorage); en Windows no hace nada
 
     def load(self):
         try:
@@ -457,6 +458,7 @@ class State:
             os.remove(self.path())
         except OSError:
             pass
+        web_persist(self.path())                     # web: tambien se borra de localStorage (sin "Continuar")
 
 
 G = State()

@@ -1,0 +1,8 @@
+/* EL MALDITO JUEGO (web): el lienzo de 960x540 se agranda con pixeles nitidos (vecino mas cercano), nunca con
+   desenfoque. Las barras alrededor usan el mismo oscuro del contorno del juego (#121015). */
+html, body { background: #121015 !important; }
+canvas {
+    -ms-interpolation-mode: nearest-neighbor;
+    image-rendering: crisp-edges;
+    image-rendering: pixelated;
+}

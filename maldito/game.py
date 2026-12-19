@@ -1,5 +1,5 @@
 """Bucle principal: escenas, zonas, modales (UI), guiones, camara, guardado."""
-import math, random, types, os, sys, traceback, faulthandler
+import math, random, types, os, sys, traceback, asyncio
 import pygame
 from .core import *
 from . import data as D
@@ -102,7 +102,9 @@ class Game:
         el contenido se re-escala limpio en vez de quedar trabado en la resolucion anterior."""
         flags = pygame.RESIZABLE
         try:
-            if fullscreen:
+            if WEB:                                     # navegador: el lienzo HTML lo escala la pagina (pixelado)
+                self.window = pygame.display.set_mode((W, H))
+            elif fullscreen:
                 self.window = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
             else:
                 self.window = pygame.display.set_mode(tuple(size), flags)
@@ -522,41 +524,63 @@ class Game:
         - Si el error se repite cuadro tras cuadro, se muestra una PANTALLA DE ERROR (crash_screen) con el mensaje
           y la ruta del log, y se puede volver al menu con la partida guardada.
         - Cierres "nativos" (fallas de C dentro de SDL/pygame, sin excepcion de Python) quedan en crash-nativo.log
-          gracias a faulthandler."""
-        try:
-            self._fault_f = open(os.path.join(save_dir(), "crash-nativo.log"), "w")
-            faulthandler.enable(self._fault_f)
-        except Exception:
-            self._fault_f = None
+          gracias a faulthandler.
+        La version web (web/main.py) usa run_async(): el mismo cuadro (_tick) pero cediendo al navegador."""
+        self._run_start()
+        while self.running:
+            self._tick()
+        self._run_end()
+
+    async def run_async(self):
+        """Bucle para el navegador (Pygbag): igual que run(), con `await asyncio.sleep(0)` despues de cada cuadro."""
+        self._run_start()
+        while self.running:
+            self._tick()
+            await asyncio.sleep(0)
+        self._run_end()
+
+    def _run_start(self):
+        self._fault_f = None
+        if not WEB:                         # faulthandler escribe a disco con señales nativas: solo en Windows
+            try:
+                import faulthandler
+                self._fault_f = open(os.path.join(save_dir(), "crash-nativo.log"), "w")
+                faulthandler.enable(self._fault_f)
+            except Exception:
+                self._fault_f = None
         self.err_streak = 0
         self.err_note_t = 0.0
         self.crash_msg = None
-        while self.running:
-            music_tick()                    # sintesis de la musica de a trozos (no traba)
-            raw = min(0.05, self.clock.tick(FPS_CAPS[S.fps]) / 1000.0)     # 0 = sin limite
-            # dt suavizado: el temporizador de Windows tiene saltos de ~1-2 ms; promediarlos evita micro-tirones
-            self.dt_avg = raw if raw > 0.034 else self.dt_avg * 0.75 + raw * 0.25
-            self.dt_real = self.dt_avg
-            self.inp.begin()
-            for e in pygame.event.get():
-                if e.type == pygame.QUIT:
-                    self.running = False
-                elif e.type == pygame.KEYDOWN and e.key == pygame.K_F11:
-                    S.fullscreen = not S.fullscreen
-                    S.apply_display(self)
-                    S.save()
-                else:
-                    self.inp.feed(e)
-            try:
-                if self.crash_msg is not None:
-                    self.draw_crash_screen()
-                else:
-                    self.frame(self.dt_real)
-                    self.err_streak = 0
-                self.present()
-            except Exception:
-                self.recover(traceback.format_exc())
-            pygame.display.flip()
+
+    def _tick(self):
+        """Un cuadro completo: musica, reloj, eventos, logica + dibujo (blindado) y flip."""
+        music_tick()                    # sintesis de la musica de a trozos (no traba)
+        raw = min(0.05, self.clock.tick(FPS_CAPS[S.fps]) / 1000.0)     # 0 = sin limite
+        # dt suavizado: el temporizador de Windows tiene saltos de ~1-2 ms; promediarlos evita micro-tirones
+        self.dt_avg = raw if raw > 0.034 else self.dt_avg * 0.75 + raw * 0.25
+        self.dt_real = self.dt_avg
+        self.inp.begin()
+        for e in pygame.event.get():
+            if e.type == pygame.QUIT:
+                self.running = False
+            elif e.type == pygame.KEYDOWN and e.key == pygame.K_F11 and not WEB:
+                S.fullscreen = not S.fullscreen
+                S.apply_display(self)
+                S.save()
+            else:
+                self.inp.feed(e)
+        try:
+            if self.crash_msg is not None:
+                self.draw_crash_screen()
+            else:
+                self.frame(self.dt_real)
+                self.err_streak = 0
+            self.present()
+        except Exception:
+            self.recover(traceback.format_exc())
+        pygame.display.flip()
+
+    def _run_end(self):
         if self.scene == "play":
             self.save_now()
         pygame.quit()
