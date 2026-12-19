@@ -1,0 +1,87 @@
+# Ejecutable de Windows + ZIP portable + instalador, publicados en GitHub Releases al subir un tag v*.
+#   git tag v1.0.18
+#   git push origin v1.0.18
+# "Run workflow" a mano (workflow_dispatch) compila todo y lo deja como artefacto, sin publicar Release.
+name: Release (Windows)
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Dependencias (requirements.txt + PyInstaller)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Version
+        id: ver
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") { $v = "${{ github.ref_name }}".TrimStart("v") }
+          else { $v = (Select-String -Path maldito\core.py -Pattern '^VERSION = "(.+)"').Matches[0].Groups[1].Value }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "Version: $v"
+
+      - name: Compilar ElMalditoJuego.exe (PyInstaller)
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name ElMalditoJuego --icon assets\icon.ico --add-data "assets;assets" main.py
+
+      - name: ZIP portable (exe + LEEME, sin .bat)
+        run: |
+          New-Item -ItemType Directory -Force "Entrega\El Maldito Juego" | Out-Null
+          Copy-Item dist\ElMalditoJuego.exe "Entrega\El Maldito Juego\ElMalditoJuego.exe"
+          Copy-Item LEEME-JUGADOR.txt "Entrega\El Maldito Juego\LEEME.txt"
+          Copy-Item LICENSE "Entrega\El Maldito Juego\LICENSE.txt"
+          Compress-Archive -Path "Entrega\El Maldito Juego" -DestinationPath dist\ElMalditoJuego-Portable.zip -Force
+
+      - name: Instalador (Inno Setup)
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw "No se pudo instalar Inno Setup" }
+          }
+          & $iscc "/DAppVersion=${{ steps.ver.outputs.version }}" installer\ElMalditoJuego.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC fallo" }
+
+      - name: Guardar artefactos
+        uses: actions/upload-artifact@v4
+        with:
+          name: ElMalditoJuego-${{ steps.ver.outputs.version }}-windows
+          path: |
+            dist/ElMalditoJuego.exe
+            dist/ElMalditoJuego-Portable.zip
+            dist/ElMalditoJuego-Setup.exe
+
+      - name: Publicar en GitHub Releases
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: EL MALDITO JUEGO ${{ github.ref_name }}
+          generate_release_notes: true
+          body: |
+            **Instalador:** `ElMalditoJuego-Setup.exe` (accesos directos y desinstalador).
+            **Sin instalar:** `ElMalditoJuego-Portable.zip` (extraer y doble clic en `ElMalditoJuego.exe`).
+            **En el navegador:** https://ntzeedd.github.io/el-maldito-juego/
+
+            Windows SmartScreen puede avisar porque el juego no tiene firma digital:
+            "Más información" → "Ejecutar de todas formas".
+          files: |
+            dist/ElMalditoJuego-Setup.exe
+            dist/ElMalditoJuego-Portable.zip
+            dist/ElMalditoJuego.exe
