@@ -1,6 +1,9 @@
 EL MALDITO JUEGO
 ================
-Doble clic en ElMalditoJuego.exe y a jugar. No hay que instalar nada.
+DESCARGA OFICIAL (siempre la ultima version): https://github.com/ntzeedd/el-maldito-juego/releases/latest
+  - ElMalditoJuego-Setup.exe ...... instalador: accesos directos en Escritorio y menu Inicio, y desinstalador.
+  - ElMalditoJuego-Portable.zip ... sin instalar: extrae el ZIP y doble clic en ElMalditoJuego.exe.
+SIN DESCARGAR NADA (en el navegador): https://ntzeedd.github.io/el-maldito-juego/
 
 CONTROLES (todas se pueden cambiar en Opciones > Controles)
   WASD / Flechas ... moverse
@@ -28,6 +31,7 @@ CLASES
 TU PARTIDA se guarda sola (carpeta ElMalditoJuego dentro de AppData\Roaming).
 OJO: la muerte es permanente: si morís, se pierde la partida.
 
-Si Windows muestra "SmartScreen": clic en "Más información" y luego "Ejecutar de todas formas"
-(pasa con cualquier juego nuevo sin firma digital).
+Si Windows muestra "SmartScreen" ("Windows protegio tu PC"): clic en "Más información" y luego "Ejecutar de todas
+formas". Pasa porque el juego no tiene firma digital (pasa con cualquier juego nuevo sin firma). Descargalo solo
+desde el enlace oficial de Releases de arriba.
 Si el juego no abre, buscá el archivo error.log en AppData\Roaming\ElMalditoJuego.

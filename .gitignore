@@ -30,3 +30,7 @@ opciones.json
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# --- Instalador (Inno Setup) y prueba local de la version web
+installer/Output/
+.pygbag/

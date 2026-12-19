@@ -1,0 +1,23 @@
+EL MALDITO JUEGO
+Copyright (c) 2026 ntzeedd. Todos los derechos reservados.
+
+Este repositorio es publico para que cualquiera pueda JUGAR el juego y LEER su codigo, no para reutilizarlo.
+
+Se permite, sin costo:
+  - Descargar el juego desde GitHub Releases o jugarlo en el navegador (GitHub Pages) para uso personal.
+  - Leer el codigo fuente y compilarlo para uso personal.
+
+No se permite sin autorizacion escrita del autor:
+  - Redistribuir el juego, el instalador o el codigo (en todo o en parte) en otros sitios o tiendas.
+  - Vender el juego o usar su codigo, sprites, personajes o textos en otros proyectos.
+  - Publicar versiones modificadas.
+
+EL JUEGO SE ENTREGA "TAL CUAL", SIN GARANTIAS DE NINGUN TIPO. EL AUTOR NO ES RESPONSABLE POR DANOS
+DERIVADOS DE SU USO.
+
+-------------------------------------------------------------------------------------------------------
+Componentes de terceros (conservan su propia licencia):
+  - Fuentes DejaVu (assets/fonts): licencia DejaVu Fonts (derivada de Bitstream Vera), libre.
+    https://dejavu-fonts.github.io/License.html
+  - pygame-ce (incluido en el .exe y en la version web): GNU LGPL 2.1. https://github.com/pygame-community/pygame-ce
+  - SDL2: licencia zlib. Python: licencia PSF. Pygbag (version web): licencia MIT.

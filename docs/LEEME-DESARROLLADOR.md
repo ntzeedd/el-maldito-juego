@@ -380,6 +380,24 @@ t53 (equipo visible y skins). t38 actualizada (agarres encadenados).
 Pruebas nuevas: t54 (crash real + guardia + QTE), t55 (arboles), t56 (llegada/dialogos), t57 (pesca, casa, TV,
 reloj), t58 (fuzz de jefes).
 
+## Publicación: versión web, Releases e instalador
+- **Web (GitHub Pages):** `web/main.py` es el punto de entrada para el navegador (Pygbag 0.9.3, CPython 3.12 en
+  WebAssembly). Llama a `Game.run_async()`, que corre el mismo cuadro (`Game._tick`) que `run()` pero con
+  `await asyncio.sleep(0)`. `web/build.py` arma `build/web-src/` solo con `maldito/` y `assets/` y la compila;
+  `web/pixel.css` hace que el navegador escale el lienzo pixelado (sin desenfoque).
+  Prueba local: `python web/build.py --serve`. Si da un error, agregá `?debug#debug` a la URL y lo vas a ver en la
+  terminal de Pygbag.
+- **`core.WEB`** (True solo en el navegador):
+  - `save_dir()` usa el disco en memoria del navegador.
+  - `partida.json` y `opciones.json` se copian a `localStorage` (`core.web_persist`, se llama desde `State.save`,
+    `State.delete_save` y `Settings.save`).
+  - No se usan `faulthandler`, F11 ni la pantalla completa.
+  - `main.py` de la raíz (con su cartel de error de Windows) no se usa en la web.
+- **Releases:** `.github/workflows/release.yml` corre con cada tag `v*` en `windows-latest`. Compila
+  `ElMalditoJuego.exe` (con los mismos argumentos de PyInstaller que `Crear-EXE.bat`), el ZIP portable (sin
+  `.bat`) e `installer/ElMalditoJuego.iss` (Inno Setup), y los sube al Release.
+- **Pages:** `.github/workflows/pages.yml` publica la versión web en cada push a `main`.
+
 ## Pedido de 3 puntos: vida de Tentass = El Maldito, unión barco/agua y cierre con E / Esc
 1. `entities.Boss.MAX_HP = 3200.0` es la vida de El Maldito; `leviatan.SeaMonster` la lee directamente
    (`float(Boss.MAX_HP)`), así que ya no hay `HP_K` ni otros multiplicadores de vida. El daño de Tentass no cambia
