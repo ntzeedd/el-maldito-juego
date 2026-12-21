@@ -1,7 +1,7 @@
 # EL MALDITO JUEGO
 
 RPG de acción en pixel art: elegí una clase (Guerrero, Mago, Druida, Asesino o Tirador), sobreviví a las oleadas,
-derrotá a **El Maldito**, cruzá el mar contra **Tentass** y descubrí la nueva isla. Versión **beta pública 1.0.18**.
+derrotá a **El Maldito**, cruzá el mar contra **Tentass** y descubrí la nueva isla. Versión **beta pública 1.0.19 — "Ojo Ajeno & La Cueva de BaBouss"**.
 
 ## Jugar en el navegador (sin descargar nada)
 **▶ https://ntzeedd.github.io/el-maldito-juego/**
@@ -48,9 +48,10 @@ Python 3.12 + [pygame-ce](https://github.com/pygame-community/pygame-ce).
 - `Probar-Sin-Compilar.bat`: abre el juego con Python sin compilar.
 - `Crear-EXE.bat`: arma `ElMalditoJuego.exe` y el ZIP portable con PyInstaller.
 - `python web/build.py --serve`: arma la versión web con Pygbag y la sirve en http://localhost:8000.
-- Publicar una versión: crear y subir un tag `v*` (por ejemplo `git tag v1.0.18` y `git push origin v1.0.18`);
+- Publicar una versión: crear y subir un tag `v*` (por ejemplo `git tag v1.0.19` y `git push origin v1.0.19`);
   GitHub Actions compila el `.exe`, el ZIP y el instalador y los sube a Releases.
 
+Cambios por versión: [`CHANGELOG.md`](CHANGELOG.md) · devlog de la última: [`docs/DEVLOG_1.0.19.md`](docs/DEVLOG_1.0.19.md).
 Documentación interna: [`docs/LEEME-DESARROLLADOR.md`](docs/LEEME-DESARROLLADOR.md) y [`docs/PLAN-1.0.md`](docs/PLAN-1.0.md).
 
 ## Licencia

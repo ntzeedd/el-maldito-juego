@@ -7,13 +7,14 @@ from . import data as D
 from .state import G
 from .entities import *
 from .pets import PET_CLASSES
+from .pescador import FISHER_SPRITE, draw_fisher
 
 
 _ground_cache = {}
 
 
 def boat_unlocked():
-    """El barco solo se usa despues de hablar con el Viejo Pesquero y superar su cuestionario."""
+    """El barco solo se usa con el permiso del Viejo Pescador (se gana entregando OJO DE REPUESTO)."""
     return bool(G.sea.get("permit") or G.sea.get("boat"))
 
 
@@ -702,6 +703,32 @@ def stall_art(kind="food"):
     return _vill[key]
 
 
+def cave_mouth_art():
+    """BOCA DE LA CUEVA DEL BOSQUE (pixel art 70x48 x PX): monticulo de rocas grises con musgo, arco oscuro que se
+    pierde hacia adentro y un par de estalactitas en el borde. Luz arriba-izquierda, contorno oscuro."""
+    if "cave_mouth" not in _vill:
+        a = pygame.Surface((70, 48), pygame.SRCALPHA)
+        R, RL, RD, M = (112, 104, 112), (150, 142, 148), (76, 70, 80), (86, 128, 62)
+        rnd = random.Random(9)
+        for cx, cy, r in ((14, 30, 13), (56, 30, 13), (24, 18, 13), (46, 18, 13), (35, 14, 13), (8, 40, 8), (62, 40, 8)):
+            pygame.draw.circle(a, RD, (cx, cy), r)
+            pygame.draw.circle(a, R, (cx - 1, cy - 1), r - 1)
+            pygame.draw.circle(a, RL, (cx - 3, cy - 3), max(2, r - 7))
+        pygame.draw.ellipse(a, (16, 12, 18), (20, 20, 30, 40))                  # el arco oscuro
+        pygame.draw.ellipse(a, (34, 28, 36), (22, 22, 26, 30))
+        pygame.draw.ellipse(a, (10, 8, 12), (26, 28, 18, 24))
+        for x in (25, 31, 41, 45):                                                # estalactitas
+            pygame.draw.line(a, RD, (x, 21), (x, 21 + rnd.randint(2, 4)))
+        for _ in range(16):                                                       # musgo
+            x, y = rnd.randint(4, 66), rnd.randint(6, 30)
+            if a.get_at((x, y))[3] and not (20 <= x <= 50 and y >= 20):
+                a.set_at((x, y), M)
+        pygame.draw.rect(a, (0, 0, 0, 0), (24, 44, 22, 4))
+        outline_art(a)
+        _vill["cave_mouth"] = px_up(a)
+    return _vill["cave_mouth"]
+
+
 def well_art():
     if "well" not in _vill:
         a = pygame.Surface((34, 30), pygame.SRCALPHA)
@@ -1012,12 +1039,14 @@ class Npc(Obj):
             shadow(s, x - 11, y - 4, 22, 7)
             s.blit(sp, (x - sp.get_width() // 2, y - sp.get_height() + 4))
             if self.hammer:                                         # herrero: martillo que sube y golpea el yunque
-                ph = (pygame.time.get_ticks() / 1000.0 * 1.6) % 1.0
+                ph = getattr(self, "hammer_ph", (pygame.time.get_ticks() / 1000.0 * 1.6) % 1.0)
                 ang = -1.9 + 1.9 * (ph / 0.25) if ph < 0.25 else (-1.9 * min(1.0, (ph - 0.25) / 0.6))
                 hx, hy = x + 8, y - 22
                 ex, ey = hx + math.cos(ang) * 16, hy + math.sin(ang) * 16
                 pygame.draw.line(s, (110, 70, 40), (hx, hy), (ex, ey), 3)
                 pygame.draw.rect(s, (90, 92, 100), (ex - 4, ey - 3, 8, 6))
+        elif self.sprite == FISHER_SPRITE:
+            draw_fisher(self, s, x, y)                              # el Viejo Pescador: HUMANO (pescador.py)
         elif self.sprite in RIGS:
             # personaje con esqueleto (Alcalde Bartolo): camina moviendo las piernas, baston que se balancea
             if self.pose is None:
@@ -1230,7 +1259,7 @@ class World:
     def extra_block(self, x, y, r):
         return False
 
-    # ---------- pesca libre (#6): con la caña del Viejo Pesquero se pesca en CUALQUIER agua de la zona
+    # ---------- pesca libre (#6): con la caña del Viejo Pescador se pesca en CUALQUIER agua de la zona
     FISH_REACH = (20, 32, 44)              # distancias (px) a las que se busca agua alrededor del heroe
 
     def water_at(self, x, y):
@@ -1249,8 +1278,8 @@ class World:
 
     def _fish_target(self):
         """Obj de interaccion 'E: Pescar' en la orilla mas cercana (solo si el heroe ya tiene una caña)."""
-        if not (G.has("zr1") or G.has("zr2") or G.has("zr3")):
-            return None
+        if not G.has_rod() or any(getattr(e, "kind", "") == "ciclope" and e.alive for e in self.enemies):
+            return None                                        # sin caña, o con el Cíclope suelto: no se pesca
         p = self.player
         spot = self.fish_spot(p.x, p.y)
         if spot is None:
@@ -1425,7 +1454,8 @@ class World:
         for pt in self.pets:
             if pt.visible:
                 items.append((pt.y, 1, pt))
-        items.append((self.player.y, 1, self.player))
+        sy_ = getattr(self.player, "sort_y", None)             # orden de dibujo forzado (p. ej. subido al Cíclope)
+        items.append((self.player.y if sy_ is None else sy_, 1, self.player))
         items.sort(key=lambda t: t[0])
         for _, kind, o in items:
             if kind == 0:
@@ -1570,6 +1600,15 @@ class Village(World):
     DOOR = (380, 352)
     PORTAL = (858, 762)          # portal de llegada: en el pasto, al costado del camino del sur
     PLAZA = (1000, 540)
+    CAVE = (1918, 166)           # boca de la CUEVA DEL BOSQUE: escondida en la punta noreste del bosque
+    CAVE_OUT = (1908, 216)       # donde aparecés al salir de la cueva
+    WELL_OUT = (1215, 604)       # donde aparecés al subir por la cuerda de la cueva (al pie del pozo)
+    # sendero escondido: sale del final de la calle principal, zigzaguea entre arboles y sube hasta la boca
+    CAVE_PATH = ((1684, 508, 150, 48), (1786, 392, 48, 164), (1786, 392, 150, 48), (1888, 184, 48, 256))
+    # arboles que tapan el sendero (no se ve la cueva desde el pueblo)
+    CAVE_TREES = ((1720, 440), (1744, 360), (1716, 300), (1770, 318), (1846, 470), (1872, 600),
+                  (1960, 470), (1960, 540), (1846, 330), (1846, 262), (1840, 196), (1985, 300), (1985, 380),
+                  (1810, 130), (1800, 250), (1880, 520), (1915, 590), (1770, 600))
     HOMES = ((690, 320, (170, 60, 40), 11), (1210, 240, (60, 130, 90), 12), (340, 790, (150, 110, 50), 13), (1590, 780, (90, 80, 160), 14))
     SMITH_GOODS = ["e1", "d1", "m1", "t1", "a1", "ar1", "ar2", "s1", "s2", "s3"]
 
@@ -1602,6 +1641,21 @@ class Village(World):
             x, y = rnd.uniform(40, self.W - 40), rnd.uniform(40, 980)
             if not self.near_any(x, y, 90):
                 self.add_tree(x, y, rnd.randint(0, 5))
+        # SENDERO AL BOSQUE (detras de la alcaldia) hasta la boca de la CUEVA DEL BOSQUE (cueva.py): se agrega
+        # DESPUES de plantar el bosque (el resto del pueblo queda igual) y se despejan los arboles del camino.
+        self.roads += list(self.CAVE_PATH)
+        clear = list(self.CAVE_PATH) + [(1840, 70, 160, 140)]
+        for key in list(self.trees):
+            self.trees[key] = [t for t in self.trees[key] if not any(rx - 40 < t[0] < rx + rw + 40 and ry - 40 < t[1] < ry + rh + 40
+                                                                     for rx, ry, rw, rh in clear)]
+        for tx, ty in self.CAVE_TREES:
+            self.add_tree(tx, ty, (tx * 7 + ty) % 6)
+        cx_, cy_ = self.CAVE
+        self.add(Obj(cx_, cy_ - 2, None, 0, draw_fn=lambda s, x, y: s.blit(cave_mouth_art(), (x - 70, y - 92))))
+        self.add_rect(cx_ - 70, cy_ - 70, 38, 64)
+        self.add_rect(cx_ + 32, cy_ - 70, 38, 64)
+        self.add_rect(cx_ - 70, 0, 140, cy_ - 60)
+        self.add(Obj(cx_, cy_ + 4, None, 0, "E: Entrar a la cueva", lambda g: g.go_cave(), 56))
         # ---- CASAS DE TIERRA estilo hobbit (mismas huellas solidas de siempre)
         self.add_rect(250, 170, 260, 130)                              # cabaña (hogar del heroe), puerta abajo al centro
         self.add(Obj(*self.DOOR, None, 0, "E: Entrar a la cabaña", lambda g: g.go_cabin(), 50))
@@ -1658,7 +1712,7 @@ class Village(World):
         self.kitten.var, self.kitten.prio = 1, 1
         # gnomos
         lines = ["¡Bienvenido, forastero!", "Hoy hay feria, no te la pierdas.", "Dicen que el Maldito se fue... ¿o no?", "Mi gorro es más puntiagudo que el tuyo.",
-                 "¿Viste al gato naranja? Cuidado, come demasiado.", "El muelle queda al sur, el pescador es medio raro."]
+                 "¿Viste al gato naranja? Cuidado, come demasiado.", "El muelle queda al sur. El pescador es el único humano del pueblo... y es medio raro."]
         for i in range(7):
             x, y = rnd.uniform(700, 1300), rnd.uniform(580, 700)
             ln = lines[i % len(lines)]
@@ -1667,17 +1721,17 @@ class Village(World):
         self.dock = PIER
         self.add(Obj(870, 1012, None, 0, draw_fn=lambda s, x, y: s.blit(stall_art("fish"), (x - 60, y - 92))))
         self.add_rect(830, 987, 80, 24)
-        self.fisher = self.add(Npc(930, 1022, "sprites/npc/gnomo.png", 42, "E: Viejo Pesquero", lambda g: g.story.fisher_talk(), name="Pesquero"))
-        self.fisher.var, self.fisher.patch, self.fisher.pipe = 6, True, True
+        # el VIEJO PESCADOR: el unico humano del pueblo gnomo (sprite propio, ver pescador.fisher_sprite)
+        self.fisher = self.add(Npc(930, 1022, FISHER_SPRITE, 58, "E: Viejo Pescador", lambda g: g.story.fisher_talk(), name="Pescador"))
         self.boat = Boat(1040, 1200)                      # popa pegada al muelle, linea de flotacion en y=1200
         self.add(Obj(1100, 1200, None, 0, draw_fn=lambda s, x, y: self.boat.draw(s, x - 60, y, self.t, plate=not boat_unlocked())))
         # #26: la zona para SUBIR al barco es todo el tramo del muelle que da al barco (antes solo unos pixeles del
         # borde derecho). La punta del muelle (y > ~1205) queda para pescar.
         self.add(Obj(1000, 1160, None, 0,
-                     lambda: ("E: Zarpar en el barco" if boat_unlocked() else "E: Barco del Pesquero (bloqueado)"),
+                     lambda: ("E: Zarpar en el barco" if boat_unlocked() else "E: Barco del Viejo Pescador (bloqueado)"),
                      lambda g: g.story.boat_use(), 80))
         self.add(Obj(1000, 1236, None, 0, lambda: "E: Pescar" if G.rod() else "E: Pescar (equipá la caña)", lambda g: g.story.fish(), 50,
-                     vis=lambda: G.has("zr1") or G.has("zr2") or G.has("zr3")))
+                     vis=lambda: G.has_rod() and not any(getattr(e, "kind", "") == "ciclope" and e.alive for e in self.enemies)))
         # #8 easter egg: con Lucky siguiendote, un GNOMO cuida el barco en el muelle (ademas del viejo en su puesto)
         self.dock_gnome = self.add(Npc(1022, 1190, "sprites/npc/gnomo.png", 42, "E: Gnomo del muelle",
                                        lambda g: g.story.dock_gnome_talk(), name="Gnomo del muelle", vis=dock_gnome_on))
@@ -1807,14 +1861,20 @@ class Village(World):
                     self.fx.append(pf)
         sm = getattr(self, "smith", None)
         if sm is not None:
-            ph = (self.t * 1.6) % 1.0
-            if ph < getattr(self, "_last_ph", 1.0):                     # cada golpe de martillo
-                if abs(sm.x - self.player.x) < W:
-                    for _ in range(6):
-                        self.fx.append(Spark(sm.x + 26, sm.y - 16, (255, random.randint(170, 230), 80), 120, 0.4, 3))
-                    if dist(sm.x, sm.y, self.player.x, self.player.y) < 260:
-                        sfx("hit")
-            self._last_ph = ph
+            # MARTILLO: fase propia con cadencia levemente irregular (cada golpe sortea su ritmo). El golpe suena y
+            # chispea JUSTO cuando el martillo toca el yunque en el dibujo (fase 0.25, ver Npc.draw): golpe de acero
+            # sobre metal (core.anvil_hit), con variacion de tono y atenuado por la distancia al heroe.
+            rate = getattr(sm, "hammer_rate", 1.6)
+            ph0 = getattr(sm, "hammer_ph", 0.0)
+            ph = ph0 + dt * rate
+            if ph0 < 0.25 <= ph and abs(sm.x - self.player.x) < W:
+                for _ in range(6):
+                    self.fx.append(Spark(sm.x + 26, sm.y - 16, (255, random.randint(170, 230), 80), 120, 0.4, 3))
+                anvil_hit(dist(sm.x, sm.y, self.player.x, self.player.y))
+            if ph >= 1.0:
+                ph -= 1.0
+                sm.hammer_rate = random.uniform(1.35, 1.8)
+            sm.hammer_ph = ph
 
 
 _plaza = {}
@@ -2144,14 +2204,20 @@ TRIM = ((160, 114, 70), (118, 78, 46), (80, 52, 30))       # moldura de madera d
 OAK = dict(L=(214, 162, 106), M=(180, 126, 76), F=(192, 138, 86), D=(130, 88, 50), R=(104, 68, 38))
 
 
-def panel_door_art(aw=20, ah=30, hinge="right"):
+BLUE_DOOR = dict(L=(110, 146, 206), M=(60, 96, 160), F=(74, 110, 176), D=(38, 62, 112), R=(30, 48, 92))   # azul de la casa
+
+
+def panel_door_art(aw=20, ah=30, hinge="right", pal=None):
     """HOJA de puerta INTERIOR de casa (dormitorio / baño), de frente: roble color miel con 4 TABLEROS rehundidos
     (bisel oscuro arriba-izq. y claro abajo-der.), largueros y travesaños lisos, pomo redondo de bronce del lado
     opuesto a las bisagras y 2 bisagras chicas de libro. Luz arriba-izquierda, sombra abajo-derecha, contorno
     #121015 de 1 pixel de arte. aw x ah de arte (x PX). Cacheado."""
-    key = ("paneldoor", aw, ah, hinge)
+    OAK = pal or globals()["OAK"]
+    key = ("paneldoor", aw, ah, hinge, OAK["M"])
     if key in _cab:
         return _cab[key]
+    if aw < 12:                                                     # hoja de CANTO (girando): tabla lisa sin tableros
+        return door_edge_art(aw, ah, pal)
     a = pygame.Surface((aw, ah), pygame.SRCALPHA)
     a.fill(OAK["M"])
     st, rt, mr, br = 3, 3, ah // 2 - 1, 4                          # largueros, travesaño de arriba, central y de abajo
@@ -2184,10 +2250,208 @@ def panel_door_art(aw=20, ah=30, hinge="right"):
     return _cab[key]
 
 
-def bedroom_door_art():
-    """Puerta del DORMITORIO: hoja interior de tableros (panel_door_art), 20x30 de arte = 40x60 px (escala del
-    heroe), abierta hacia adentro y de pie contra el muro; bisagras del lado de la pared (derecha)."""
-    return panel_door_art(20, 30, "right")
+def door_edge_art(aw, ah, pal=None):
+    """Hoja de puerta girando (casi de canto): tabla lisa de aw x ah de arte con canto de luz, sombra y el pomo
+    asomando. Misma madera y contorno que panel_door_art. Cacheado."""
+    P = pal or OAK
+    key = ("dooredge", aw, ah, P["M"])
+    if key in _cab:
+        return _cab[key]
+    aw = max(2, aw)
+    a = pygame.Surface((aw, ah), pygame.SRCALPHA)
+    a.fill(P["M"])
+    pygame.draw.line(a, P["L"], (0, 0), (0, ah - 1))
+    pygame.draw.line(a, P["L"], (0, 0), (aw - 1, 0))
+    if aw > 2:
+        pygame.draw.line(a, P["D"], (aw - 1, 1), (aw - 1, ah - 1))
+    for y in range(5, ah - 3, 7):
+        a.set_at((aw // 2, y), P["R"])                              # junta de la tabla
+    a.set_at((aw // 2, ah // 2 - 1), (255, 226, 120))               # pomo de bronce
+    b = _pad_art(a)
+    outline_art(b, OUTLINE_DARK)
+    _cab[key] = px_up(b)
+    return _cab[key]
+
+
+def door_top_art(ah, pal=None):
+    """Hoja CERRADA en un muro VERTICAL vista desde arriba (vista 3/4): tabla de roble de 5 x ah de arte en la linea
+    del tabique (otro color que el muro: se distingue a simple vista), juntas de tablas, canto con luz y el pomo
+    de bronce asomando hacia los dos cuartos. Cacheado."""
+    P = pal or OAK
+    key = ("doortop", ah, P["M"])
+    if key in _cab:
+        return _cab[key]
+    a = pygame.Surface((7, ah), pygame.SRCALPHA)
+    pygame.draw.rect(a, P["M"], (1, 0, 5, ah))
+    pygame.draw.line(a, P["L"], (1, 0), (1, ah - 1))
+    pygame.draw.line(a, P["L"], (1, 0), (5, 0))
+    pygame.draw.line(a, P["D"], (5, 1), (5, ah - 1))
+    pygame.draw.line(a, P["D"], (2, ah - 1), (5, ah - 1))
+    for y in range(6, ah - 2, 6):
+        pygame.draw.line(a, P["R"], (2, y), (4, y))
+    for x in (0, 6):                                                # pomo a cada lado
+        a.set_at((x, ah // 2), (176, 124, 36))
+        a.set_at((x, ah // 2 - 1), (255, 226, 120))
+    b = _pad_art(a)
+    outline_art(b, OUTLINE_DARK)
+    _cab[key] = px_up(b)
+    return _cab[key]
+
+
+class Door(Obj):
+    """PUERTA INTERACTUABLE de la cabaña (E: abrir / cerrar), con la MISMA hoja de tableros en todas las puertas
+    (panel_door_art, 25 x 30 de arte = 50 x 60 px; la de entrada, azul de la casa y mas baja: queda en el muro de
+    adelante y no tapa la habitacion) y el MISMO vano de 50 px entre jambas (door_post).
+    orient "h": vano en un muro horizontal (x0..x0+L sobre el muro y0..y0+th). La hoja se ve de frente; al abrir
+                gira sobre la bisagra y se angosta hasta quedar de canto contra la jamba.
+    orient "v": vano en un tabique vertical (y0..y0+L sobre el muro x0..x0+th). LA MISMA PUERTA DEL BAÑO GIRADA A
+                SU PARED: cerrada llena el vano (hoja de roble vista desde arriba, con pomos); al abrir se acorta HACIA
+                LA BISAGRA (jamba de arriba, largo = L * cos th, como el baño se angosta con L * cos th) hasta quedar
+                de canto contra la jamba. No aparece ninguna hoja de frente dentro del cuarto (eso era lo que se veia
+                "invertido": abierta parecia cerrada y cerrada parecia abierta).
+    COLISION SINCRONIZADA: cerrada, el vano es solido (rect en World.rects); abierta, solo la hoja girada (una tabla
+    angosta pegada a la bisagra). El estado logico cambia AL TERMINAR de abrir y AL EMPEZAR a cerrar: nunca hay un
+    cuadro en que se ve abierta y no se pasa (o al reves). No cierra si alguien esta parado en el vano."""
+    ANIM = 0.22
+    LEAF_AH = 30
+
+    def __init__(self, world, x0, y0, L, th, orient="h", hinge="left", swing=-1, closed=True, pal=None, leaf_ah=None,
+                 exit_fn=None, label="puerta"):
+        cx, cy = (x0 + L / 2.0, y0 + th) if orient == "h" else (x0 + th / 2.0, y0 + L)
+        super().__init__(cx, cy, None, 0, self.prompt_txt, self.on_e, 46)
+        self.w, self.x0, self.y0, self.L, self.th = world, x0, y0, L, th
+        self.orient, self.hinge, self.swing, self.pal = orient, hinge, swing, pal
+        self.leaf_ah = leaf_ah or self.LEAF_AH
+        self.exit_fn, self.label = exit_fn, label
+        self.k = 0.0 if closed else 1.0                 # 0 = cerrada, 1 = abierta (animado)
+        self.target = self.k
+        self.open = not closed
+        self._rect = None
+        self.near_d = self._near
+        self.prio = 0.3
+        self._sync()
+
+    # ---- estado / colision
+    def closed_rect(self):
+        if self.orient == "h":
+            return (self.x0, self.y0, self.L, self.th)
+        return (self.x0, self.y0, self.th, self.L)
+
+    def open_rect(self):
+        """La hoja abierta: tabla de 6 px pegada a la bisagra, del lado hacia donde gira."""
+        if self.orient == "h":
+            hx = self.x0 if self.hinge == "left" else self.x0 + self.L - 6
+            return (hx, self.y0 - self.L + 4, 6, self.L - 4)
+        return (self.x0, self.y0, self.th, 6)            # de canto contra la jamba de arriba (en la linea del muro)
+
+    def _sync(self):
+        r = self.open_rect() if self.open else self.closed_rect()
+        if self._rect is not None and self._rect in self.w.rects:
+            self.w.rects.remove(self._rect)
+        self.w.rects.append(r)
+        self._rect = r
+        self.w._navc.clear()
+
+    def _occupied(self, r):
+        rx, ry, rw, rh = r
+        ents = [self.w.player] + list(self.w.pets) + list(self.w.enemies)
+        for e in ents:
+            if e is None:
+                continue
+            er = getattr(e, "r", 8) or 8
+            qx, qy = clamp(e.x, rx, rx + rw), clamp(e.y, ry, ry + rh)
+            if (qx - e.x) ** 2 + (qy - e.y) ** 2 < er * er:
+                return True
+        return False
+
+    def set_open(self, want):
+        """Abre o cierra (animado). Devuelve False si no se puede cerrar porque alguien esta en el vano."""
+        if want == (self.target >= 1.0):
+            return True
+        if not want:
+            if self._occupied(self.closed_rect()):
+                return False
+            self.open = False                           # cerrar: el vano se vuelve solido YA
+            self._sync()
+            sfx("door_close")
+        else:
+            if self._occupied(self.open_rect()):
+                return False
+            sfx("door")
+        self.target = 1.0 if want else 0.0
+        return True
+
+    def update(self, dt, w):
+        if self.k != self.target:
+            d = dt / self.ANIM
+            self.k = min(self.target, self.k + d) if self.target > self.k else max(self.target, self.k - d)
+            if self.k >= 1.0 and not self.open:         # termino de abrir: recien ahi se pasa
+                self.open = True
+                self._sync()
+
+    def leaf_line(self):
+        """(bisagra, punta libre) de la hoja en el mundo segun la animacion. La bisagra NO se mueve nunca."""
+        th = math.pi / 2 * self.k
+        if self.orient == "v":                          # como el baño girado: la punta recorre la linea del muro
+            hx = self.x0 + self.th / 2.0
+            return (hx, self.y0), (hx, self.y0 + self.L * math.cos(th))
+        hx = self.x0 if self.hinge == "left" else self.x0 + self.L
+        d = 1 if self.hinge == "left" else -1
+        return (hx, self.y0), (hx + d * self.L * math.cos(th), self.y0 - self.L * math.sin(th))
+
+    # ---- interaccion
+    def _near(self, x, y):
+        rx, ry, rw, rh = self.closed_rect()
+        return math.hypot(x - clamp(x, rx, rx + rw), y - clamp(y, ry, ry + rh))
+
+    def prompt_txt(self):
+        if self.exit_fn is not None:
+            return "E: Salir"
+        return ("E: Cerrar " if self.target >= 1.0 else "E: Abrir ") + self.label
+
+    def on_e(self, g):
+        if self.exit_fn is not None:
+            return self._exit(g)
+        if not self.set_open(self.target < 1.0):
+            g.notify("Hay algo en el paso: no se puede cerrar")
+        return None
+
+    def _exit(self, g):
+        from .story import Until
+        if self.target < 1.0:
+            self.set_open(True)
+            yield Until(lambda: self.open, timeout=1.0)
+        r = self.exit_fn(g)
+        if r is not None and hasattr(r, "send"):
+            yield from r
+
+    # ---- dibujo
+    def _leaf_alpha(self, img_, rx, ry, rw, rh):
+        p = self.w.player
+        if p is not None and rx - 10 < p.x < rx + rw + 10 and ry < p.y < ry + rh:
+            img_ = img_.copy()
+            img_.set_alpha(120)                         # el heroe pasa por detras: la hoja se vuelve translucida
+        return img_
+
+    def draw(self, s, ox, oy):
+        th = math.pi / 2 * self.k
+        if self.orient == "h":
+            aw = self.L // PX
+            vis = max(2, int(round(aw * math.cos(th))))
+            leaf = panel_door_art(vis, self.leaf_ah, "right" if self.hinge == "right" else "left", self.pal)
+            lw, lh = leaf.get_size()
+            base = self.y0 + self.th + 6                  # el pie de la hoja apoya JUSTO en el umbral, como las jambas
+            lx = (self.x0 - PX) if self.hinge == "left" else (self.x0 + self.L + PX - lw)
+            img_ = self._leaf_alpha(leaf, lx, base - lh, lw, lh)
+            s.blit(img_, (lx - ox, base - lh - oy))
+            return
+        # VERTICAL (puerta del cuarto): la puerta del baño girada 90 grados a su pared. La hoja (vista desde arriba en
+        # la linea del tabique) se acorta SIEMPRE hacia la bisagra de la jamba de arriba (x0, y0): largo = L * cos th,
+        # minimo 3 px de arte (el canto, como el baño queda en 2). Nada sale hacia el cuarto, nada se desliza.
+        aw = self.L // PX
+        ah_ = max(3, int(round(aw * math.cos(th))))
+        top = door_top_art(ah_, self.pal)
+        s.blit(top, (self.x0 + self.th // 2 - top.get_width() // 2 - ox, self.y0 - PX - oy))
 
 
 def door_post(w_px, h_px):
@@ -2308,81 +2572,12 @@ def _wall_face(w_px, h_px, window=False):
     return spr
 
 
-def entry_door_inside(night=False):
-    """PUERTA DE ENTRADA de la casa vista desde adentro, a ESCALA REAL (40x46 de arte x PX = 80x92 px; el hueco mide
-    60 px de ancho y 74 de alto: el heroe de ~52 px pasa holgado). Nada de piedra ni arco de mazmorra: MARCO DE
-    MADERA de casa (contramarco con tablas, dintel con moldura y tacos de esquina con roseta), UMBRAL de madera
-    limpio, por el hueco se ve AFUERA (cielo y pasto con el camino; de noche, estrellas) y la HOJA AZUL de la casa
-    (el mismo azul que la puerta de afuera) abierta hacia adentro contra la jamba derecha: tableros, bisagras y
-    pomo de bronce. Luz arriba-izquierda, sombra abajo-derecha, contorno #121015."""
-    key = ("hdoor", night)
-    if key in _cab:
-        return _cab[key]
-    AW, AH = 40, 46
-    CW, LT, SH = 5, 6, 3                                            # ancho de jamba, alto del dintel, alto del umbral
-    a = pygame.Surface((AW, AH), pygame.SRCALPHA)
-    TL, TM, TD = TRIM
-    sky = ((28, 34, 70), (40, 48, 90)) if night else ((156, 206, 236), (186, 222, 244))
-    grass = ((40, 70, 46), (50, 84, 54)) if night else ((86, 150, 66), (104, 168, 78))
-    path_c = (96, 84, 66) if night else (190, 156, 104)
-    ox0, ox1, oy0, oy1 = CW, AW - CW, LT, AH - SH                   # hueco
-    for y in range(oy0, oy1):                                       # el HUECO: se ve el exterior
-        for x in range(ox0, ox1):
-            if y < oy0 + 14:
-                c = sky[1] if (y // 3) % 2 else sky[0]
-                if night and (x * 7 + y * 13) % 29 == 0:
-                    c = (240, 240, 210)
-            elif abs(x - AW // 2) < 3 + (y - oy0 - 14) // 2:
-                c = path_c if (x + y) % 5 else shade(path_c, -16)
-            else:
-                c = grass[1] if (x * 3 + y * 5) % 7 == 0 else grass[0]
-            a.set_at((x, y), c)
-    for x0 in (0, AW - CW):                                         # JAMBAS: contramarco de madera con tabla
-        pygame.draw.rect(a, TM, (x0, LT, CW, AH - SH - LT))
-        pygame.draw.line(a, TL, (x0, LT), (x0, AH - SH - 1))
-        pygame.draw.line(a, TD, (x0 + CW - 1, LT), (x0 + CW - 1, AH - SH - 1))
-        pygame.draw.line(a, TD, (x0 + 2, LT + 1), (x0 + 2, AH - SH - 2))      # junta de la tabla
-    pygame.draw.rect(a, TM, (0, 0, AW, LT))                         # DINTEL con moldura
-    pygame.draw.line(a, TL, (0, 0), (AW - 1, 0))
-    pygame.draw.line(a, shade(TM, 8), (0, 1), (AW - 1, 1))
-    pygame.draw.line(a, TD, (0, 2), (AW - 1, 2))
-    pygame.draw.line(a, TD, (0, LT - 1), (AW - 1, LT - 1))
-    for x0 in (0, AW - CW):                                         # tacos de esquina con roseta
-        pygame.draw.rect(a, shade(TM, 6), (x0, 3, CW, LT - 4))
-        a.set_at((x0 + CW // 2, 4), TL)
-        a.set_at((x0 + CW // 2 + 1, 4), TD)
-    for y in range(AH - SH, AH):                                    # UMBRAL de madera
-        c = TL if y == AH - SH else TM if y == AH - SH + 1 else TD
-        pygame.draw.line(a, c, (0, y), (AW - 1, y))
-    for x in range(4, AW, 9):
-        a.set_at((x, AH - SH + 1), TD)
-    # HOJA AZUL de la casa abierta hacia adentro (vista angosta, de canto) contra la jamba derecha
-    BL, BL_L, BL_D = (60, 96, 160), (96, 132, 196), (38, 62, 112)
-    lx0, lx1 = ox1 - 9, ox1
-    for y in range(oy0 + 1, oy1):
-        for x in range(lx0, lx1):
-            c = BL
-            if x == lx0:
-                c = BL_L                                            # canto con luz
-            elif x == lx1 - 1:
-                c = BL_D
-            a.set_at((x, y), c)
-    for py0, py1 in ((oy0 + 4, oy0 + 15), (oy0 + 19, oy1 - 4)):     # 2 tableros rehundidos
-        pygame.draw.rect(a, BL_D, (lx0 + 2, py0, 5, py1 - py0), 1)
-        pygame.draw.line(a, BL_L, (lx0 + 3, py1 - 1), (lx0 + 6, py1 - 1))
-    for hy in (oy0 + 5, oy1 - 7):                                   # bisagras
-        pygame.draw.rect(a, (40, 36, 44), (lx1 - 2, hy, 2, 3))
-    a.set_at((lx0 + 1, oy0 + 17), (255, 226, 120))                  # pomo de bronce
-    a.set_at((lx0 + 1, oy0 + 18), (176, 124, 36))
-    b = _pad_art(a)
-    outline_art(b, OUTLINE_DARK)
-    _cab[key] = px_up(b)
-    return _cab[key]
-
 class Cabin(World):
     name = "cabana"
     W, H = 720, 460
-    DOOR_IN = (360, 418)
+    DOOR_IN = (360, 418)        # centro del vano de la puerta de entrada (sobre el muro de abajo)
+    SPAWN = (360, 372)          # al entrar / despertar: delante de la puerta, SIN tocar la hoja ni el vano
+    ZEED_DOOR = (338, 402)      # donde Zeed espera a las 9:00: junto a la puerta, sin taparla ni bloquear el paso
     LIVING_X = 462              # eje del living: TV, alfombra y sillon alineados
     hud_gap = 150               # la barra inferior abre un hueco al centro: la puerta de entrada queda a la vista
 
@@ -2391,8 +2586,8 @@ class Cabin(World):
         (0, 0, 720, 92),            # pared del fondo (cara de troncos)
         (0, 92, 16, 368),           # pared izquierda
         (704, 92, 16, 368),         # pared derecha
-        (0, 444, 330, 16), (390, 444, 330, 16),          # pared de abajo con la puerta de entrada
-        (236, 92, 14, 188), (236, 362, 14, 82),          # dormitorio | resto (#38: paso en y 280..362, igual al dibujo)
+        (0, 444, 335, 16), (385, 444, 335, 16),          # pared de abajo con la puerta de entrada (vano x 335..385)
+        (236, 92, 14, 204), (236, 346, 14, 98),          # dormitorio | resto (vano y 296..346: 50 px, como el baño)
         (506, 92, 14, 172),                              # baño (pared vertical)
         (520, 250, 70, 14), (640, 250, 64, 14),          # baño (pared de abajo, puerta en x 590..640)
     ]
@@ -2443,21 +2638,13 @@ class Cabin(World):
         self.add_rect(lx_ - 44, 398, 92, 36)
         self.add(Obj(684, 300, None, 0, draw_fn=lambda s, x, y: s.blit(_cab_art("plant"), (x - 12, y - 40))))
         self.add_rect(674, 280, 20, 20)
-        # --- PUERTAS a escala real (ordenadas por su base con el heroe)
-        # dormitorio: hoja de pie, abierta hacia adentro desde la jamba de arriba del paso (x 236, y 280)
-        self.add(Obj(216, 284, None, 0, draw_fn=lambda s, x, y: s.blit(bedroom_door_art(),
-                                                                         (x - 21, y - bedroom_door_art().get_height() + 2))))
-        self.add_rect(196, 278, 40, 6)                                  # la hoja es solida (no se atraviesa)
-        # baño: hoja interior de tableros ABIERTA hacia el living y apoyada de plano contra el frente del muro, a la
-        # izquierda del paso (bisagras contra la jamba de x 590). Se ve entera, de pie, con su marco: ya no es una
-        # tirita suelta contra los azulejos.
-        bd = panel_door_art(25, 30, "right")
-        self.add(Obj(561, 268, None, 0, draw_fn=lambda s, x, y: s.blit(bd, (x - 27, y - bd.get_height() + 4))))
-        self.add_rect(536, 264, 50, 6)                                  # la hoja apoyada es solida (no se atraviesa)
-        # entrada: puerta de casa (marco de madera + hoja AZUL), delante del muro de abajo
-        self.add(Obj(360, 447, None, 0, draw_fn=self.draw_entry))
-        # --- salida
-        self.add(Obj(360, 440, None, 0, "E: Salir", lambda g: g.go_village(), 45))
+        # --- PUERTAS INTERACTUABLES (clase Door): mismo vano de 50 px entre jambas y la misma hoja de tableros en
+        # las tres; E abre / cierra con colision sincronizada. La de entrada es la salida ("E: Salir": abre y sale).
+        self.doors = dict(
+            cuarto=self.add(Door(self, 236, 296, 50, 14, "v", swing=-1, closed=False, label="puerta del cuarto")),
+            bano=self.add(Door(self, 590, 250, 50, 14, "h", hinge="left", closed=True, label="puerta del baño")),
+            entrada=self.add(Door(self, 335, 444, 50, 16, "h", hinge="left", closed=True, pal=BLUE_DOOR, leaf_ah=22,
+                                  exit_fn=lambda g: g.go_village(), label="puerta")))
         self.lights = [(136, 100, 120, (255, 200, 120)), (lx_, 290, 140, (120, 170, 255)), (360, 160, 150, (255, 220, 170)),
                        (610, 150, 110, (210, 230, 255))]
 
@@ -2539,24 +2726,30 @@ class Cabin(World):
                 k = (t * 0.6 + i / 3.0) % 1.0
                 ptext(s, "z", x + 16 + int(k * 14), zy - 16 - int(k * 26), (220, 226, 255))
 
-    def draw_entry(self, s, x, y):
-        """Puerta de entrada de la casa: marco de madera con la hoja azul abierta (dia/noche por el hueco). Si el
-        heroe pasa por detras, la puerta se vuelve translucida para no taparlo."""
-        h = G.hour % 24.0
-        rd = entry_door_inside(h >= 19 or h < 6.5)
-        rw, rh = rd.get_size()
-        base = 460 + 2                                                  # el umbral apoya en el borde del muro de abajo
-        img_ = rd
-        p = getattr(self, "player", None)
-        if p is not None and 360 - rw // 2 - 14 < p.x < 360 + rw // 2 + 14 and base - rh < p.y < base:
-            img_ = rd.copy()
-            img_.set_alpha(120)
-        s.blit(img_, (x - rw // 2, y + (base - 447) - rh))
-
     def zeed_on_bed(self):
-        if G.cls == "tirador":                                      # el Zeed del Tirador anda CON el heroe (es su mascota)
-            return False
+        """Hasta el primer despertar Zeed DUERME en la cama (todas las clases: el del Tirador tambien, ver update)."""
         return (not G.flags.get("feria")) and getattr(self, "zeed_cry", None) is None
+
+    def update(self, dt, inp):
+        super().update(dt, inp)
+        if G.cls != "tirador":
+            return
+        for z in self.pets:                                         # el Zeed del Tirador: dormido en la cama
+            if getattr(z, "pid", "") != "zeed":
+                continue
+            if self.zeed_on_bed():
+                z.visible, z.scripted, z.bed_nap = False, True, True
+                z.x, z.y = self.bed.x, self.bed.y - 30
+            elif getattr(z, "bed_nap", False):
+                z.bed_nap, z.visible = False, True
+                if getattr(self, "zeed_cry", None) is not z:
+                    z.scripted = False
+
+    def draw_front(self, s, ox, oy):
+        super().draw_front(s, ox, oy)
+        z = getattr(self, "zeed_cry", None)
+        if z is not None and getattr(z, "pid", "") == "zeed":           # el Zeed del Tirador (mascota) llorando
+            self.zeed_bubble(s, z.x - ox, z.y - oy)
 
     def zeed_bubble(self, s, x, y):
         """Zeed en la puerta: da un saltito y aparece "¡MIAU!" cada vez que llora (cada 2.5 s, Game.zeed_cry)."""
@@ -2609,28 +2802,32 @@ class Cabin(World):
         tile(bath, 520, 92, 704, 250)
         s.blit(_cab_art("rug"), (self.LIVING_X - 70 - ox, 344 - oy))
         s.blit(_cab_art("rug_bed"), (110 - ox, 236 - oy))
-        s.blit(_cab_art("doormat"), (330 - ox, 424 - oy))
+        s.blit(_cab_art("doormat"), (330 - ox, 414 - oy))
         # pared del fondo (troncos) con ventanas
         s.blit(_wall_face(720, 92, True), (-ox, -oy))
         # paredes laterales y de abajo (vigas oscuras con tapa clara)
         # muros con TEXTURA de pixel (tablas/troncos con juntas, vetas y tapa con luz; antes rectangulos lisos)
-        for rx, ry, rw, rh in ((0, 92, 16, 368), (704, 92, 16, 368), (0, 444, 330, 16), (390, 444, 330, 16)):
+        for rx, ry, rw, rh in ((0, 92, 16, 368), (704, 92, 16, 368), (0, 444, 335, 16), (385, 444, 335, 16)):
             s.blit(_wall_strip(rw, rh, "outer"), (rx - ox, ry - oy))
         # paredes interiores (vista 3/4: tapa + frente)
-        for rx, ry, rw, rh in ((236, 92, 14, 188), (236, 362, 14, 82), (506, 92, 14, 172)):
+        for rx, ry, rw, rh in ((236, 92, 14, 204), (236, 346, 14, 98), (506, 92, 14, 172)):
             s.blit(_wall_strip(rw, rh, "inner"), (rx - ox, ry - oy))
         for rx, ry, rw, rh in ((520, 250, 70, 14), (640, 250, 64, 14)):
             pygame.draw.rect(s, (140, 98, 60), (rx - ox, ry - 18 - oy, rw, 4))          # tapa
             s.blit(_wall_strip(rw, rh + 14, "front"), (rx - ox, ry - 14 - oy))          # frente de troncos
             pygame.draw.rect(s, (60, 38, 24), (rx - ox, ry + rh - 3 - oy, rw, 3))        # zocalo
         # DORMITORIO: umbral de madera en el paso + jambas de moldura en las dos puntas del tabique (la hoja es un Obj)
-        s.blit(threshold_art(14, 82, True), (236 - ox, 280 - oy))
-        for py_ in (264, 356):
+        s.blit(threshold_art(14, 50, True), (236 - ox, 296 - oy))
+        for py_ in (280, 340):
             s.blit(door_post(14, 20), (234 - ox, py_ - oy))
         # BAÑO: umbral de madera en el paso + jambas de moldura a todo el alto del muro (la hoja es un Obj, ver build)
         s.blit(threshold_art(50, 14), (590 - ox, 250 - oy))
         for px_ in (582, 636):
             s.blit(door_post(8, 34), (px_ - ox, 230 - oy))
+        # ENTRADA: umbral + jambas iguales a las del baño (mismo vano de 50 px)
+        s.blit(threshold_art(50, 16), (335 - ox, 444 - oy))
+        for px_ in (323, 385):                                    # jambas SIMETRICAS a ras del vano (x 335..385): la hoja queda centrada
+            s.blit(door_post(8, 34), (px_ - ox, 426 - oy))
 
 
 # =====================================================================  MAR (combate contra el Leviatan Abisal)
@@ -3197,7 +3394,7 @@ def sand_block():
 
 
 def wreck_sprite(tilt=0):
-    """El barco del Viejo Pesquero ENCALLADO: el casco visto desde arriba, girado con la proa hacia la arena."""
+    """El barco del Viejo Pescador ENCALLADO: el casco visto desde arriba, girado con la proa hacia la arena."""
     key = ("wreck", tilt)
     if key in _sd:
         return _sd[key]

@@ -162,8 +162,9 @@ STAGE_ALIASES = {
     "portal": ("portal",),
     "aldea": ("aldea", "llegada", "pueblo"),
     "feria": ("feria", "cabana", "zeed", "manana"),
-    "muelle": ("muelle", "barco", "pesquero", "puerto"),
+    "muelle": ("muelle", "barco", "pesquero", "pescador", "puerto"),
     "lucky": ("lucky", "escena lucky", "gnomo del muelle", "bola"),
+    "ciclope": ("ciclope", "cíclope", "ojo", "ojo de repuesto", "pesca epica"),
     "tentass": ("tentass", "mar", "kraken", "zarpar", "tormenta"),
     "final": ("final", "beta", "fin", "fin de la beta", "cierre", "cierre de beta", "deriva"),
     "isla": ("isla", "nueva isla", "san diego", "desembarco", "playa", "elgomez"),
@@ -171,7 +172,11 @@ STAGE_ALIASES = {
     "campamento": ("campamento", "campamento gnomo", "gnomos"),
     "dentro": ("dentro", "interior", "fortaleza interior", "dungeon", "mazmorra"),
     "gigante": ("gigante", "gigante gnomo", "arena"),
+    # CUEVA DEL BOSQUE (primera mazmorra, cueva.py): tramos SOLO de prueba, fuera de ORDER (no cambian el resto)
+    "cueva": ("cueva", "cueva del bosque", "primera mazmorra"),
+    "babouss": ("babouss", "babosa", "jefe de la cueva", "arena de babouss"),
 }
+CAVE_STAGES = ("cueva", "babouss")
 _STAGE = {a: k for k, al in STAGE_ALIASES.items() for a in al}
 BOSS_ALIASES = {"campo": ("campo", "maldito", "el maldito", "jefe del campo", "jefe"),
                 "tentass": ("tentass", "kraken", "leviatan", "pulpo"),
@@ -205,9 +210,11 @@ def _done(stage):
         _q("aldea", "hecha")
         G.day = max(G.day, 2)
     elif stage == "muelle":
-        G.sea["met"] = G.sea["permit"] = True
-        _q("pesquero", "hecha"); _q("barco", "activa"); _q("ojo", "activa")
-        if G.count("zr1") <= 0:
+        G.sea["met"] = G.sea["permit"] = G.sea["eye"] = True
+        _q("ojo_repuesto", "hecha"); _q("barco", "activa")
+        for k_ in ("ojo_picadas", "ojo_cadaver"):
+            f.pop(k_, None)
+        if not G.has_rod():
             G.give("zr1")
     elif stage == "tentass":
         _q("kraken", "hecha"); _q("barco", "hecha")
@@ -243,8 +250,10 @@ def _undo(stage):
     elif stage == "feria":
         f.pop("feria", None)
     elif stage == "muelle":
-        G.sea["met"] = G.sea["permit"] = False
-        _q("pesquero"); _q("barco"); _q("ojo")
+        G.sea["met"] = G.sea["permit"] = G.sea["eye"] = False
+        _q("ojo_repuesto"); _q("barco")
+        for k_ in ("ojo_picadas", "ojo_cadaver"):
+            f.pop(k_, None)
     elif stage == "tentass":
         _q("kraken"); f.pop("boat_pets", None); f.pop("lucky_boat", None)
     elif stage == "final":
@@ -298,7 +307,23 @@ def jump(game, stage, wave=None):
     story = game.story
     _reset_scene(game)
     base = "lucky" if stage == "lucky" else stage
-    prepare("muelle" if base == "lucky" else base)
+    prepare("muelle" if base in ("lucky", "ciclope") or base in CAVE_STAGES else base)
+    if stage in CAVE_STAGES:                                     # la cueva se habilita despues del muelle
+        from . import cueva as CV
+        G.quests["cueva"] = "activa"
+        G.quests.pop("baba", None)
+        G.flags.pop("babouss_dead", None)
+        G.flags.pop("cave_chests", None)
+        while G.count("zbb") > 0:
+            G.take("zbb")
+        G.hour = 12.0
+        if stage == "cueva":
+            game.set_zone("cueva", spawn=CV.ENTRY)
+            _heal(game)
+            return "Cueva del bosque: entrada (arañas, murciélagos, serpientes, esqueletos y 6 cofres)."
+        game.set_zone("cueva", spawn=CV.BOSS_TEST)
+        _heal(game)
+        return "Pasillo de la arena de BaBouss: caminá hacia arriba y empieza la pelea."
     if stage == "lucky":                                         # #8: con el permiso y Lucky siguiendote
         _done("muelle")
         G.pets["lucky"] = True
@@ -325,7 +350,8 @@ def jump(game, stage, wave=None):
         return "Cruzando el portal: llegada a la aldea (te van a pedir el nombre)."
     if stage == "feria":
         G.hour = 22.5
-        game.set_zone("cabana", spawn=(360, 400))
+        from .world import Cabin
+        game.set_zone("cabana", spawn=Cabin.SPAWN)
         game.start_script(story.sleep())
         return "Cabaña de noche: dormís y amanece el día de la feria (Zeed llora en la puerta)."
     if stage in ("muelle", "lucky"):
@@ -340,7 +366,18 @@ def jump(game, stage, wave=None):
         if stage == "lucky":
             game.start_script(story.boat_use())
             return "Muelle con Lucky: arranca la escena de la bola de pelos."
-        return "Muelle: hablá con el Viejo Pesquero (E) para el cuestionario y el permiso del barco."
+        return "Muelle: hablá con el Viejo Pescador (E) para la misión OJO DE REPUESTO (y el permiso del barco)."
+    if stage == "ciclope":                                       # OJO DE REPUESTO lista para la 3a picada
+        G.hour = 10.0
+        G.quests["ojo_repuesto"] = "activa"
+        G.flags["ojo_picadas"] = 2
+        G.flags.pop("ojo_cadaver", None)
+        if not G.has_rod():
+            G.give("zr1")
+        G.equip_rod()
+        game.set_zone("aldea", spawn=(1000, 1222))
+        _heal(game)
+        return "Punta del muelle con la caña equipada y 2 picadas: la próxima (E: Pescar) es la del CÍCLOPE."
     if stage == "tentass":
         _heal(game)
         game.start_script(story.set_sail())
@@ -427,7 +464,7 @@ AYUDA = (
     ("   crítico, daño crítico, velocidad (celeridad), velocidad de ataque, armadura, oro, nivel", "txt"),
     ("/oleada <n>   ·   /jefe campo | tentass | gigante", "txt"),
     ("/ir campo | portal | aldea | feria | muelle | lucky | tentass | final | isla | fortaleza |", "txt"),
-    ("    campamento | dentro | gigante", "txt"),
+    ("    campamento | dentro | gigante | cueva | babouss", "txt"),
     ("/stats · /ayuda · /limpiar · /cerrar", "txt"),
 )
 

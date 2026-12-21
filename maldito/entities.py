@@ -456,6 +456,50 @@ class Warn(Fx):
 
 
 # =====================================================================  COMBATE (formulas reales)
+_fist_cache = {}
+
+
+def fist_art():
+    """PUÑO cerrado de pixel art (3x3 de arte x PX + contorno = 10x10 px): del tamaño de la mano del heroe (nunca
+    como la cabeza): piel con luz arriba-izq., nudillo marcado y contorno oscuro."""
+    sp = _fist_cache.get("f")
+    if sp is None:
+        rows = ("LLM", "MDM", "MMD")
+        pal = {"L": (246, 206, 166), "M": (226, 176, 134), "D": (176, 124, 90)}
+        a = pygame.Surface((5, 5), pygame.SRCALPHA)
+        for yy, r in enumerate(rows):
+            for xx, ch in enumerate(r):
+                if ch != ".":
+                    a.set_at((xx + 1, yy + 1), pal[ch])
+        outline_art(a, (18, 16, 21))
+        sp = _fist_cache["f"] = px_up(a)
+    return sp
+
+
+def draw_fist(s, piv, aim, jab, alpha=255, k=1):
+    """Dibuja el puño en la mano (pivote del rig). jab: -0.35 (recogido) .. 1 (brazo estirado, piña). Devuelve la
+    punta (donde pega) en pantalla. Se mueve por pixeles enteros (nitido)."""
+    reach = (3 + 12 * max(-0.35, jab)) * k
+    fx = piv[0] + math.cos(aim) * reach
+    fy = piv[1] + math.sin(aim) * reach * 0.7
+    sp = fist_art()
+    if k > 1:                                                       # retrato del inventario: x k entero
+        sp = pygame.transform.scale(sp, (sp.get_width() * k, sp.get_height() * k))
+    if math.cos(aim) < 0:
+        sp = pygame.transform.flip(sp, True, False)
+    if alpha < 255:
+        sp = sp.copy()
+        sp.set_alpha(alpha)
+    s.blit(sp, (round(fx - sp.get_width() / 2) // 2 * 2, round(fy - sp.get_height() / 2) // 2 * 2))
+    if jab > 0.6:                                                   # rayitas de impacto en la punta de la piña
+        ex, ey = fx + math.cos(aim) * 7, fy + math.sin(aim) * 5
+        for da in (-0.6, 0.0, 0.6):
+            a = aim + da
+            pygame.draw.line(s, (255, 250, 230), (ex + math.cos(a) * 2, ey + math.sin(a) * 2),
+                             (ex + math.cos(a) * 5, ey + math.sin(a) * 5), 2)
+    return fx + math.cos(aim) * 5, fy + math.sin(aim) * 4
+
+
 def roll(is_proj=False):
     crit = random.random() < G.crit_chance()
     a = G.damage() * (G.crit_mult() if crit else 1.0)
@@ -1602,6 +1646,11 @@ class Player:
         my = (1 if inp.a_down("down") else 0) - (1 if inp.a_down("up") else 0)
         if self.buda > 0:                                        # Pose Buda: quieto, meditando
             mx = my = 0
+        if getattr(self, "stun_t", 0) > 0:                       # aturdido (grito del Cíclope): no se mueve
+            self.stun_t -= dt
+            mx = my = 0
+        if getattr(self, "wet_t", 0) > 0:                        # empapado (chorro del Cíclope): mas lento
+            self.wet_t -= dt
         dx, dy = norm(mx, my)
         self.moving = (dx, dy) != (0, 0)
         if self.moving:
@@ -1628,7 +1677,8 @@ class Player:
             self.trail_t = 0.03
             col_ = (120, 230, 110) if self.charge > 0 else (150, 190, 255)
             w.fx.append(AfterImage(self.x, self.y, "sprites/heroes/%s.png" % G.cls, HERO_H, self.flip_now, G.tint, col_, surf=self.frame))
-        spd = G.speed() * (0.6 if self.state == "windup" else 1.0) * (1.35 if self.invis > 0 else 1.0)
+        spd = G.speed() * (0.6 if self.state == "windup" else 1.0) * (1.35 if self.invis > 0 else 1.0) \
+            * (0.6 if getattr(self, "wet_t", 0) > 0 else 1.0)
         if self.rino == "charge":
             spd *= 0.25                                          # cargando la embestida: casi quieto
         elif self.form == "anaconda":
@@ -1662,6 +1712,15 @@ class Player:
         wants = inp.mouse_down() or inp.a_down("attack")        # (J ya NO ataca: es Misiones)
         if getattr(self, "carry", False):                       # con un barril en brazos no se ataca (se lanza)
             return
+        if getattr(self, "goo", None) is not None:              # PEGADO en el moco (cueva.goo_tick): ESPACIO salta
+            self.state = "idle"
+            return
+        if G.rod() and self.form != "anaconda":                  # CAÑA en el hueco de armas: no se pelea con ella
+            self.state = "idle"
+            if wants and not w.game.ui_open() and self.warn_t <= 0:
+                self.warn_t = 1.2
+                w.fx.append(DmgText(self.x, self.y - 50, "Tenés la caña equipada", False, (255, 230, 150)))
+            return
         if self.form == "anaconda" and not self.rino:              # #11 SERPIENTE: click = escupe VENENO
             self.state = "idle"
             self.venom_cd = max(0.0, getattr(self, "venom_cd", 0.0) - dt)
@@ -1689,7 +1748,9 @@ class Player:
                 self.state = "idle"
 
     def begin(self, w, inp):
-        if G.cls == "mago":                                      # MAGO: cada disparo cuesta mana
+        if G.unarmed():                                          # A PUÑOS: sin mana ni flechas
+            pass
+        elif G.cls == "mago":                                    # MAGO: cada disparo cuesta mana
             if self.mana < G.mana_cost():
                 if self.warn_t <= 0:
                     self.warn_t = 0.7
@@ -1720,7 +1781,7 @@ class Player:
             dx_, dy_ = self.face
         self.aim = math.atan2(dy_, dx_)                          # 360 grados, medido desde los PIES
         self.fx_dir = -1 if math.cos(self.aim) < 0 else 1
-        self.amount, self.crit = roll(G.kind() != "melee")
+        self.amount, self.crit = roll(G.kind() not in ("melee", "fist"))
         if self.invis > 0 and G.cls == "asesino":                # golpe desde las sombras: critico garantizado x1.5
             self.amount = G.damage() * G.crit_mult() * 1.5
             self.crit = True
@@ -1732,16 +1793,18 @@ class Player:
         sfx("swing")
 
     def reach(self):
-        return D.CLASSES[G.cls]["rng"] * G.reach() * (1.25 if self.crit else 1.0)
+        rng = D.FIST["rng"] if G.unarmed() else D.CLASSES[G.cls]["rng"]
+        return rng * G.reach() * (1.25 if self.crit else 1.0)
 
     def strike(self, w):
         kind = G.kind()
         ca, sa = math.cos(self.aim), math.sin(self.aim)
-        if kind == "melee":
-            arc = D.CLASSES[G.cls]["arc"]
+        if kind in ("melee", "fist"):
+            fist = kind == "fist"
+            arc = D.FIST["arc"] if fist else D.CLASSES[G.cls]["arc"]
             rch = self.reach()
             self.swish = []                                              # la estela la dibuja la hoja real (draw_swish)
-            lunge = 10 if G.cls == "asesino" else 6                      # pequeno avance: el golpe "entra"
+            lunge = 4 if fist else (10 if G.cls == "asesino" else 6)     # pequeno avance: el golpe "entra"
             w.move(self, ca * lunge, sa * lunge)
             hits = 0
             for e in list(w.enemies):
@@ -1822,8 +1885,20 @@ class Player:
         else:
             rest = -90 + face * 14 + sway * 5
         wdx, wdy = -sway * 2.6 * face, abs(sway) * 0.8           # el brazo acompana a la pierna contraria
+        if kind == "fist":                                          # A PUÑOS: el puño se recoge, sale (piña) y vuelve
+            if self.state == "idle":
+                self.jab = 0.0
+            else:
+                ph_ = ("windup", "strike", "recover").index(self.state)
+                k_ = clamp(self.st / max(0.001, self.dur[ph_]), 0, 1)
+                self.jab = (-0.35 * ease_out(k_, 2), ease_out(k_, 3), 1.0 - smooth(k_))[ph_]
+                ca_, sa_ = math.cos(self.aim), math.sin(self.aim)
+                if ph_ == 1:
+                    sx *= 0.96; sy *= 1.04; ox += ca_ * 3 * k_; oy += sa_ * 2 * k_
         if self.state == "idle":
             self.wa = ang_lerp(self.wa, rest, 1 - math.exp(-dt * 14))
+        elif kind == "fist":
+            pass
         else:
             ph = ("windup", "strike", "recover").index(self.state)
             k = clamp(self.st / max(0.001, self.dur[ph]), 0, 1)
@@ -1881,7 +1956,7 @@ class Player:
     def draw(self, s, ox, oy):
         """Heroe por capas (rig): piernas que caminan, cuerpo, y UNA espada/baston/arco que rota en la mano.
         Flash blanco -> rojo al ser golpeado, parpadeo de invulnerabilidad, estela real de la hoja al atacar."""
-        x, y = self.x - ox, self.y - oy
+        x, y = self.x - ox, self.y - oy - getattr(self, "lift", 0)  # lift: saltitos del moco / trepar la cuerda
         t = pygame.time.get_ticks() / 1000.0
         if getattr(self, "alpha_hide", False):                    # cinematica: el heroe va dentro del barco
             return
@@ -1913,8 +1988,11 @@ class Player:
             P.alpha = 130
         sw = 26 + 2 * self.amp
         shadow(s, x - sw / 2, y - 4, sw, 9)
-        fr_ = getattr(self, "fishing_rod", None)                   # PESCANDO: el arma se guarda y sale la caña
+        fr_ = getattr(self, "fishing_rod", None) or G.rod()        # PESCANDO o caña equipada: en la mano, la caña
         self.frame, (piv, tip) = draw_rig(s, R, x, y, P, weapon=fr_ is None, owner=self)
+        if fr_ is None and G.unarmed():                            # A PUÑOS: el puño en la mano (y la piña al atacar)
+            tip = draw_fist(s, piv, self.aim if self.state != "idle" else (math.pi if self.flip_now else 0.0),
+                            getattr(self, "jab", 0.0), P.alpha)
         if fr_ is not None:
             from .icons import rod_held
             spr, hand, tp = rod_held(fr_, bool(self.flip_now))
@@ -2925,7 +3003,7 @@ def boat_reflection(frame=0):
 
 
 class Boat:
-    """Barco amarrado del Viejo Pesquero. Lo dibuja la Aldea (draw_fn) en su linea de flotacion; se mece 1 pixel de arte."""
+    """Barco amarrado del Viejo Pescador. Lo dibuja la Aldea (draw_fn) en su linea de flotacion; se mece 1 pixel de arte."""
 
     def __init__(self, x, y):
         self.x, self.y = x, y              # (x, y) = punta de popa en la linea de flotacion (mundo)

@@ -2,12 +2,12 @@
 ; Toma dist\ElMalditoJuego.exe (PyInstaller: Crear-EXE.bat o .github/workflows/release.yml) y genera
 ; dist\ElMalditoJuego-Setup.exe con accesos directos en Escritorio y menu Inicio y desinstalador.
 ;   Local:  "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\ElMalditoJuego.iss
-;   CI:     ISCC.exe /DAppVersion=1.0.18 installer\ElMalditoJuego.iss
+;   CI:     ISCC.exe /DAppVersion=1.0.19 installer\ElMalditoJuego.iss
 ; No pide permisos de administrador (se instala para el usuario). La partida (%APPDATA%\ElMalditoJuego) NO se
 ; borra al desinstalar.
 
 #ifndef AppVersion
-  #define AppVersion "1.0.18"
+  #define AppVersion "1.0.19"
 #endif
 #define AppName "El Maldito Juego"
 #define AppExe "ElMalditoJuego.exe"

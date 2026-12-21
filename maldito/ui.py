@@ -346,6 +346,122 @@ def perk_tile(k, n, maxn=5):
     return t
 
 
+_xh_cache = {}
+
+
+def crosshair_art(cfg, kick=0):
+    """MIRA de pixel art (estilo Streets of Rogue: 4 brazos gruesos con contorno oscuro y punto central), armada con
+    la configuracion tipo Valorant de settings (color, grosor, largo, apertura, contorno, punto, opacidad).
+    kick = pixeles extra de apertura (se abre al disparar). Devuelve (superficie, offset del centro). Cacheada."""
+    key = (cfg, kick)
+    sp = _xh_cache.get(key)
+    if sp is not None:
+        return sp
+    col, t, L, gap, outl, dot, alpha = cfg
+    gap += kick
+    R = gap + L + 2
+    n = 2 * R + t + 2
+    sp = pygame.Surface((n, n), pygame.SRCALPHA)
+    c = R + 1                                          # el centro ocupa t x t pixeles desde (c, c)
+    rects = []
+    if L > 0:
+        rects += [(c + t + gap, c, L, t), (c - gap - L, c, L, t), (c, c + t + gap, t, L), (c, c - gap - L, t, L)]
+    if dot:
+        rects.append((c, c, t, t))
+    if outl:
+        for (x, y, w, h) in rects:
+            pygame.draw.rect(sp, (18, 16, 21), (x - 1, y - 1, w + 2, h + 2))
+    for r in rects:
+        pygame.draw.rect(sp, col, r)
+    if alpha < 1.0:
+        sp.fill((255, 255, 255, int(255 * alpha)), special_flags=pygame.BLEND_RGBA_MULT)
+    _xh_cache[key] = sp = (sp, c + t // 2)
+    return sp
+
+
+def draw_crosshair(s, pos, cfg, kick=0):
+    sp, o = crosshair_art(cfg, kick)
+    s.blit(sp, (int(pos[0]) - o, int(pos[1]) - o))
+
+
+_sleep_layer = {}
+
+
+def sleep_clock_art(h):
+    """Reloj de pared de PIXEL ART (19x19 de arte x PX x 2): aro de madera, esfera crema, 12 marcas y agujas de 1 pixel
+    de arte (nitidas). h = hora (0-24): la aguja larga da UNA VUELTA por hora (gira rapido al pasar la noche)."""
+    R = 9
+    a = pygame.Surface((2 * R + 3, 2 * R + 3), pygame.SRCALPHA)
+    c = R + 1
+    for yy in range(-R, R + 1):
+        for xx in range(-R, R + 1):
+            d = (xx * xx + yy * yy) ** 0.5
+            if d <= R + 0.3:
+                if d > R - 1.6:
+                    col = (150, 96, 52) if xx + yy < 0 else (104, 64, 34)     # aro: luz arriba-izq.
+                else:
+                    col = (250, 238, 210) if xx + yy < 2 else (228, 214, 182)
+                a.set_at((c + xx, c + yy), col)
+    for i in range(12):                                                      # marcas de las horas
+        an = i * math.pi / 6
+        mx, my = c + round(math.sin(an) * (R - 2.5)), c - round(math.cos(an) * (R - 2.5))
+        a.set_at((mx, my), (70, 52, 44) if i % 3 else (40, 28, 26))
+    hh = (h % 12) / 12.0 * 2 * math.pi
+    mm = (h % 1.0) * 2 * math.pi
+    pygame.draw.line(a, (40, 28, 26), (c, c), (c + round(math.sin(hh) * 4.4), c - round(math.cos(hh) * 4.4)), 1)
+    pygame.draw.line(a, (170, 40, 36), (c, c), (c + round(math.sin(mm) * 6.6), c - round(math.cos(mm) * 6.6)), 1)
+    a.set_at((c, c), (30, 20, 20))
+    outline_art(a, (18, 16, 21))
+    sp = px_up(a)
+    return pygame.transform.scale(sp, (sp.get_width() * 2, sp.get_height() * 2))
+
+
+def sleep_clock_layer(fx):
+    """Capa (W x H, transparente) del sueño estilo Project Zomboid: el reloj girando rapido, la hora y "Zzz", sobre
+    el negro del fundido. fx = dict(h=hora mostrada, a=opacidad 0..1, day=dia)."""
+    L = _sleep_layer.get("L")
+    if L is None:
+        L = _sleep_layer["L"] = pygame.Surface((W, H), pygame.SRCALPHA)
+    L.fill((0, 0, 0, 0))
+    h = fx.get("h", 0.0) % 24.0
+    clk = sleep_clock_art(h)
+    cx, cy = W // 2, H // 2 - 30
+    L.blit(clk, (cx - clk.get_width() // 2, cy - clk.get_height() // 2))
+    hh, mm = int(h), int((h % 1) * 60) // 10 * 10
+    ptext(L, "%02d:%02d" % (hh, mm), cx, cy + clk.get_height() // 2 + 14, (255, 236, 180), scale=PX * 2, center=True)
+    ptext(L, "Día %d" % fx.get("day", G.day), cx, cy + clk.get_height() // 2 + 50, (190, 196, 230), center=True,
+          mixed=True)
+    t = pygame.time.get_ticks() / 1000.0
+    for i in range(3):                                                        # Zzz subiendo al costado del reloj
+        k = (t * 0.7 + i / 3.0) % 1.0
+        ptext(L, "z", cx + clk.get_width() // 2 + 6 + int(k * 16), cy - 20 - int(k * 34), (200, 210, 255), mixed=True)
+    a_ = int(255 * max(0.0, min(1.0, fx.get("a", 1.0))))
+    if a_ < 255:
+        L.fill((255, 255, 255, a_), special_flags=pygame.BLEND_RGBA_MULT)
+    return L
+
+
+def time_card(s, game):
+    """Cartel de HORA ("Son las 9:00 de la mañana."): centrado arriba, cerca del borde superior, sin tapar el HUD de
+    oleadas/barras (si hay panel de oleadas o barra de jefe, va justo debajo). game.time_card = [texto, t_restante]."""
+    tc = getattr(game, "time_card", None)
+    if not tc:
+        return
+    msg, tl = tc
+    a = max(0.0, min(1.0, tl / 0.35, (3.0 - tl) / 0.25 if tl < 3.0 else 1.0))
+    tw = pm_width(msg)
+    pw, ph_ = tw + 36, 34
+    y = 10
+    if game.zone_name == "campo" or getattr(game.world, "boss", None) is not None:
+        y = 64
+    x = W // 2 - pw // 2
+    plate = pygame.Surface((pw, ph_), pygame.SRCALPHA)
+    panel(plate, 0, 0, pw, ph_, 230)
+    ptext(plate, msg, pw // 2, 10, (255, 236, 180), center=True, mixed=True)
+    plate.set_alpha(int(255 * a))
+    s.blit(plate, (x, y))
+
+
 def perk_mini(k, n, maxn=5):
     """Ficha MINI de la mejora (HUD): 17x20 de arte x PX = 34x40. Placa con borde del color de la mejora, el icono
     13x13 con contorno encima y n gemas de nivel de 2 pixeles de arte abajo. Cacheada."""
@@ -421,9 +537,121 @@ def _wrap_like(body, lay):
     return out or [""]
 
 
+_bal_cache = {}
+
+
+def balanced_wrap(txt, maxw):
+    """Ajuste de linea PAREJO para globos de dialogo: con la misma cantidad de renglones que el corte comun, busca el
+    ancho MINIMO que la mantiene (busqueda binaria). Asi los renglones quedan de largo similar y nunca queda una
+    palabra huerfana ("yo", "ciclope") sola abajo. Cacheado."""
+    k = (txt, maxw)
+    r = _bal_cache.get(k)
+    if r is not None:
+        return list(r)
+    lay = pwrap(txt, maxw) or [""]
+    if len(lay) >= 2 and "\n" not in txt:
+        lo, hi = int(maxw * 0.45), maxw
+        best = lay
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            cand = pwrap(txt, mid)
+            if len(cand) <= len(lay) and max(pm_width(c) for c in cand) <= mid:
+                best, hi = cand, mid - 1
+            else:
+                lo = mid + 1
+        lay = best
+    if len(_bal_cache) > 400:
+        _bal_cache.clear()
+    _bal_cache[k] = tuple(lay)
+    return list(lay)
+
+
+_keycap_cache = {}
+
+
+def pix_box(s, x, y, w, h, fill, border, hi=None):
+    """Caja de PIXEL ART nitida (cuadros de dialogo, respuestas, etiquetas): borde de 1 pixel de arte (PX), esquinas
+    redondeadas con escalones de PX (sin curvas suaves ni anti-aliasing) y todo alineado a la grilla de arte.
+    hi = brillo de 1 pixel de arte bajo el borde de arriba. Devuelve el rectangulo usado (x, y, w, h) ya alineado."""
+    P = PX
+    x, y = int(x) // P * P, int(y) // P * P
+    w, h = max(4 * P, int(round(w / float(P))) * P), max(4 * P, int(round(h / float(P))) * P)
+    pygame.draw.rect(s, border, (x + P, y, w - 2 * P, h))
+    pygame.draw.rect(s, border, (x, y + P, w, h - 2 * P))
+    pygame.draw.rect(s, fill, (x + 2 * P, y + P, w - 4 * P, h - 2 * P))
+    pygame.draw.rect(s, fill, (x + P, y + 2 * P, w - 2 * P, h - 4 * P))
+    if hi is not None:
+        pygame.draw.rect(s, hi, (x + 2 * P, y + P, w - 4 * P, P))
+    return x, y, w, h
+
+
+def pix_tail(s, tx, y0, d, fill, border, n=5):
+    """Colita de globo en ESCALONES de pixel art (vertical): punta hacia abajo (d = 1) o hacia arriba (d = -1).
+    y0 = borde del globo del que sale (se superpone a su borde para que el relleno quede unido)."""
+    P = PX
+    tx = int(tx) // P * P
+    for i in range(n):
+        half = (n - i) * P
+        yy = y0 + d * i * P - (P if d < 0 else 0)
+        pygame.draw.rect(s, border, (tx - half, yy, 2 * half, P))
+        if half > P:
+            pygame.draw.rect(s, fill, (tx - half + P, yy, 2 * half - 2 * P, P))
+    pygame.draw.rect(s, border, (tx - P, y0 + d * n * P - (P if d < 0 else 0), 2 * P, P))
+
+
+def pix_tail_h(s, x0, ty, d, fill, border, n=4):
+    """Colita lateral en escalones (respuestas del heroe): punta hacia la izquierda (d = -1) o la derecha (d = 1)."""
+    P = PX
+    ty = int(ty) // P * P
+    for i in range(n):
+        half = (n - i) * P
+        xx = x0 + d * i * P - (P if d < 0 else 0)
+        pygame.draw.rect(s, border, (xx, ty - half, P, 2 * half))
+        if half > P:
+            pygame.draw.rect(s, fill, (xx, ty - half + P, P, 2 * half - 2 * P))
+
+
+def keycap_art(label, state="idle"):
+    """TECLA FISICA de pixel art (10x11 de arte + contorno x PX = 24x26 px) para las respuestas 1/2/3 del dialogo: tapa clara con
+    brillo arriba-izq., cara frontal oscura abajo (el BISEL que da altura) y contorno #121015.
+      idle  = tecla de marfil, numero oscuro
+      hov   = tapa dorada (se va a elegir esta)
+      press = tecla HUNDIDA: baja 2 px de arte y el bisel desaparece
+    Cacheado por (label, estado)."""
+    key = (label, state)
+    sp = _keycap_cache.get(key)
+    if sp is not None:
+        return sp
+    top, top_l, side = ((236, 228, 206), (255, 252, 240), (150, 136, 112))
+    if state == "hov":
+        top, top_l, side = (255, 214, 120), (255, 240, 190), (176, 120, 40)
+    elif state == "press":
+        top, top_l, side = (226, 200, 140), (240, 220, 170), (150, 110, 50)
+    aw, ah = 10, 11
+    a = pygame.Surface((aw, ah), pygame.SRCALPHA)
+    dip = 2 if state == "press" else 0
+    bev = 0 if state == "press" else 2
+    fy = dip
+    pygame.draw.rect(a, side, (0, fy + 1, aw, ah - fy - 1))                     # cara frontal (bisel)
+    pygame.draw.rect(a, top, (0, fy, aw, ah - fy - bev - 1))                     # tapa
+    pygame.draw.line(a, top_l, (1, fy), (aw - 2, fy))                            # brillo de arriba
+    pygame.draw.line(a, top_l, (0, fy + 1), (0, ah - bev - 3))                   # brillo izquierdo
+    pygame.draw.line(a, shade(top, -26), (aw - 1, fy + 1), (aw - 1, ah - bev - 2))
+    for c in ((0, fy), (aw - 1, fy), (0, ah - 1), (aw - 1, ah - 1)):             # esquinas redondeadas
+        a.set_at(c, (0, 0, 0, 0))
+    b = pygame.Surface((aw + 2, ah + 2), pygame.SRCALPHA)
+    b.blit(a, (1, 1))
+    outline_art(b, (18, 16, 21))
+    sp = px_up(b)
+    num = pfont_surf(label, (44, 30, 26), PX, None, False, False, True)
+    sp.blit(num, (sp.get_width() // 2 - num.get_width() // 2, PX + dip * PX + (ah - bev - 1 - dip) * PX // 2 - num.get_height() // 2 + PX))
+    _keycap_cache[key] = sp
+    return sp
+
+
 class Dialogue:
     """Dialogos estilo RPG clasico.
-    - Si quien habla esta en pantalla (gnomo, alcalde, pesquero, jefe, mascota o el heroe), la linea sale en una
+    - Si quien habla esta en pantalla (gnomo, alcalde, pescador, jefe, mascota o el heroe), la linea sale en una
       BURBUJA FLOTANTE justo encima de su cabeza, con su nombre en una etiqueta y la cola apuntando a el.
       El jefe usa una burbuja oscura con borde rojo.
     - La narracion (sin hablante) o alguien fuera de pantalla usa una caja COMPACTA centrada abajo.
@@ -448,6 +676,7 @@ class Dialogue:
     TYPE_CPS = 40
     REPLY_HOLD = 1.3            # segundos que queda la respuesta del heroe (ya escrita) antes de seguir solo            # letras por segundo (efecto de escritura)
     PAGE_MAX = 92            # una "pagina" de dialogo nunca pasa de esto: lo largo se corta en mensajes breves
+    PAGE_ONE = 124           # ...salvo UNA oracion sola de hasta esto: queda entera (no deja "señuelo)" suelto)
     PAD_X, PAD_Y = 22, 14    # margenes internos reales de las cajas (las letras nunca tocan el borde)
 
     @classmethod
@@ -457,15 +686,15 @@ class Dialogue:
             return [txt]
         import re
         parts = [p for p in re.split(r"(?<=[\.\!\?…])\s+", txt) if p]
+        if len(parts) == 1 and len(txt) <= cls.PAGE_ONE:
+            return [txt]
         pages, cur = [], ""
         for p in parts:
-            if len(p) > cls.PAGE_MAX:                          # oracion gigante: por palabras
-                for wd in p.split(" "):
-                    if cur and len(cur) + 1 + len(wd) > cls.PAGE_MAX:
-                        pages.append(cur)
-                        cur = wd
-                    else:
-                        cur = (cur + " " + wd).strip()
+            if len(p) > cls.PAGE_MAX:                          # oracion gigante: en paginas PAREJAS, por palabras
+                if cur:
+                    pages.append(cur)
+                    cur = ""
+                pages += cls._even_split(p, cls.PAGE_MAX)
                 continue
             if cur and len(cur) + 1 + len(p) > cls.PAGE_MAX:
                 pages.append(cur)
@@ -475,6 +704,27 @@ class Dialogue:
         if cur:
             pages.append(cur)
         return pages or [txt]
+
+    @staticmethod
+    def _even_split(p, mx):
+        """Corta una oracion larga en n paginas de largo PAREJO (sin dejar 1 o 2 palabras sueltas en la ultima);
+        prefiere cortar despues de una coma o antes de un parentesis."""
+        words = p.split(" ")
+        n = max(2, -(-len(p) // mx))
+        target = len(p) / float(n)
+        pages, cur = [], ""
+        for i, wd in enumerate(words):
+            cand = (cur + " " + wd).strip()
+            left = len(words) - i
+            if cur and len(pages) < n - 1 and (len(cand) > mx or (len(cur) >= target * 0.8 and (
+                    cur.endswith(",") or wd.startswith("(")) ) or len(cand) > target * 1.12) and left > 2:
+                pages.append(cur)
+                cur = wd
+            else:
+                cur = cand
+        if cur:
+            pages.append(cur)
+        return pages
 
     def say(self, who, txt, at=None):
         self.pages = self.paginate(str(txt))
@@ -518,7 +768,7 @@ class Dialogue:
                 return pt, "pet"
         if who.startswith("Alcalde") and getattr(w, "mayor", None) is not None:
             return w.mayor, "npc"
-        if "Pesquero" in who and getattr(w, "fisher", None) is not None:
+        if ("Pescador" in who or "Pesquero" in who) and getattr(w, "fisher", None) is not None:
             return w.fisher, "npc"
         best, bd = None, 260
         key = who.split()[0].lower()
@@ -626,7 +876,7 @@ class Dialogue:
     LH = 24                  # alto de renglon (la letra mixta mide 14 px de alto con descendentes)
 
     def _lines(self, body, layout, maxw):
-        lay = pwrap(layout or body, maxw) or [""]
+        lay = balanced_wrap(layout or body, maxw)
         return lay, _wrap_like(body, lay)
 
     def _draw_lines(self, s, lay, lines, x, y, col, outline, typed):
@@ -642,9 +892,8 @@ class Dialogue:
     def _label(self, s, lab, x, y, brd, fill, col):
         """Etiqueta con el nombre de quien habla (letra de pixel)."""
         lw = pm_width(lab) + 14
-        pygame.draw.rect(s, brd, (x, y, lw + 2, 22), border_radius=5)
-        pygame.draw.rect(s, fill, (x + 1, y + 1, lw, 20), border_radius=4)
-        ptext(s, lab, x + 1 + lw // 2, y + 6, col, center=True, mixed=True)
+        x, y, bw_, _ = pix_box(s, x, y, lw + 2, 22, fill, brd)
+        ptext(s, lab, x + bw_ // 2, y + 6, col, center=True, mixed=True)
         return lw
 
     def draw_bubble(self, s, anc, body, kind, layout=None, lab=None, typed=None):
@@ -654,32 +903,36 @@ class Dialogue:
             typed = self.kind != "input" or not self.last_page()
         fw = max(pm_width(l) for l in lay)
         lh = self.LH
-        bw = max(120, fw + self.PAD_X * 2)
+        lab = self.label() if lab is None else lab
+        lab_w = (pm_width(lab) + 16) if lab else 0
+        bw = max(120, fw + self.PAD_X * 2, lab_w + 24)             # la etiqueta del nombre entra sobre la burbuja
         bh = self.PAD_Y * 2 + lh * len(lay) - 6
         bx = int(max(8, min(W - bw - 8, ax - bw // 2)))
         by = int(ay - 14 - bh)
         tail_up = False
-        if by < 30:                                              # sin lugar arriba: la burbuja va debajo
+        top_room = 30 + (12 if lab else 0)                          # lugar para la etiqueta (sale 14 px por arriba)
+        if by < top_room:                                           # sin lugar arriba: la burbuja va debajo
             by = int(ay + 14)
             tail_up = True
         if by + bh > OPTS_BOTTOM:                                   # nunca encima de la barra inferior
             by = OPTS_BOTTOM - bh
+        hud_r, hud_b = 8 + 304 + 6, 8 + getattr(self, "hud_ph", 98) + 4   # panel de recursos (Hud)
+        if bx < hud_r and by - 16 < hud_b:                          # ni el globo ni la etiqueta pisan el HUD
+            if hud_r + bw <= W - 8 and ax + 40 > hud_r:
+                bx = hud_r
+            else:
+                by = max(by, hud_b + 18)
         evil = kind == "boss"
         bg = (26, 10, 14) if evil else (246, 240, 226)
         brd = (190, 40, 30) if evil else (34, 24, 30)
         tc = (255, 222, 205) if evil else (44, 34, 40)
-        pygame.draw.rect(s, brd, (bx - 2, by - 2, bw + 4, bh + 4), border_radius=9)
-        pygame.draw.rect(s, bg, (bx, by, bw, bh), border_radius=8)
-        if not evil:
-            pygame.draw.rect(s, (255, 252, 244), (bx + 4, by + 2, bw - 8, 2))          # brillo de borde
+        bx_, by_, bw_, bh_ = pix_box(s, bx - 2, by - 2, bw + 4, bh + 4, bg, brd,
+                                     None if evil else (255, 252, 244))   # borde nitido de pixel art
         tx = int(max(bx + 14, min(bx + bw - 14, ax)))
         if not tail_up:
-            pygame.draw.polygon(s, brd, ((tx - 9, by + bh), (tx + 9, by + bh), (tx, by + bh + 13)))
-            pygame.draw.polygon(s, bg, ((tx - 6, by + bh - 2), (tx + 6, by + bh - 2), (tx, by + bh + 8)))
+            pix_tail(s, tx, by_ + bh_ - PX, 1, bg, brd)
         else:
-            pygame.draw.polygon(s, brd, ((tx - 9, by), (tx + 9, by), (tx, by - 13)))
-            pygame.draw.polygon(s, bg, ((tx - 6, by + 2), (tx + 6, by + 2), (tx, by - 8)))
-        lab = self.label() if lab is None else lab
+            pix_tail(s, tx, by_ + PX, -1, bg, brd)
         if lab:                                                  # etiqueta con el nombre, arriba a la izquierda
             self._label(s, lab, bx + 8, by - 14, brd, (40, 30, 26) if not evil else (60, 12, 12), _who_color(kind))
         self._draw_lines(s, lay, lines, bx + self.PAD_X, by + self.PAD_Y + 2, tc,
@@ -698,10 +951,16 @@ class Dialogue:
         bx, by = W // 2 - bw // 2, H - bh - 24
         if self.kind == "ask":                                   # con respuestas: la caja queda sobre la barra
             by = OPTS_BOTTOM - bh
+        bx, by = bx // PX * PX, by // PX * PX
+        bw, bh = (bw + 1) // PX * PX, (bh + 1) // PX * PX
         s.blit(mc_slot(bw, bh), (bx, by))
-        pygame.draw.rect(s, GOLD, (bx, by, bw, bh), 1)
-        for cx_, cy_ in ((bx + 3, by + 3), (bx + bw - 5, by + 3), (bx + 3, by + bh - 5), (bx + bw - 5, by + bh - 5)):
-            pygame.draw.rect(s, GOLD, (cx_, cy_, 2, 2))                              # remaches en las esquinas
+        pygame.draw.rect(s, (8, 6, 12), (bx, by, bw, bh), PX)                         # borde de 1 pixel de arte
+        pygame.draw.rect(s, GOLD, (bx + PX, by + PX, bw - 2 * PX, bh - 2 * PX), PX)
+        for cx_, cy_ in ((bx, by), (bx + bw - PX, by), (bx, by + bh - PX), (bx + bw - PX, by + bh - PX)):
+            pygame.draw.rect(s, (0, 0, 0), (cx_, cy_, PX, PX))                       # esquinas en escalon
+        for cx_, cy_ in ((bx + 3 * PX, by + 3 * PX), (bx + bw - 4 * PX, by + 3 * PX), (bx + 3 * PX, by + bh - 4 * PX),
+                         (bx + bw - 4 * PX, by + bh - 4 * PX)):
+            pygame.draw.rect(s, GOLD, (cx_, cy_, PX, PX))                            # remaches en las esquinas
         lab = self.label() if lab is None else lab
         if lab:
             lw = pm_width(lab) + 14
@@ -710,7 +969,9 @@ class Dialogue:
         return bx, by, bw, bh
 
     # ---------- RESPUESTAS como chat del heroe
-    CH_H = 28                # alto de cada burbuja de respuesta (compacta)
+    CH_H = 32                # alto de cada burbuja de respuesta (entra la tecla 1/2 con su bisel)
+    CH_TXT_W = 300           # ancho MAXIMO del texto de una respuesta: si no entra, se corta en renglones
+    CH_LH = 20               # alto de cada renglon extra de una respuesta larga
     CH_GAP = 10              # aire entre burbujas
     CH_FS = 14               # letra nitida (capa de alta resolucion), sin inflar
 
@@ -726,14 +987,17 @@ class Dialogue:
         (si no hay lugar, del otro lado), centrada a la altura del torso; nunca baja de la barra inferior."""
         w = game.world
         p = w.player if w is not None else None
-        ws = [font(self.CH_FS).size(str(o))[0] + 52 for o in self.opts]
+        lines = self.opt_lines()
+        ws = [max(pm_width(t) for t in ls) + 58 for ls in lines]  # misma letra de pixel que los globos (ancho ACOTADO)
+        hs = [self.CH_H + (len(ls) - 1) * self.CH_LH for ls in lines]
+        ys = [sum(hs[:i]) + i * self.CH_GAP for i in range(len(hs))]
         n = len(ws)
-        tot_h = n * self.CH_H + (n - 1) * self.CH_GAP
+        tot_h = sum(hs) + (n - 1) * self.CH_GAP
         anc = self.anchor(game, p) if p is not None else None
         if anc is None:                                          # heroe fuera de cuadro: columna centrada abajo
             mw = max(ws)
             y0 = OPTS_BOTTOM - tot_h
-            return [(W // 2 - mw // 2, y0 + i * (self.CH_H + self.CH_GAP), mw) for i in range(n)], None
+            return [(W // 2 - mw // 2, y0 + ys[i], mw, hs[i]) for i in range(n)], None
         hx, hy = p.x - w.cam[0], p.y - w.cam[1]
         cy = hy - 34                                             # altura del pecho
         nb_x = npc_box[0] + npc_box[2] / 2.0 if npc_box else W / 2
@@ -755,31 +1019,38 @@ class Dialogue:
         rows = []
         for i, w_ in enumerate(ws):
             x = x0 + (mw - w_ if side < 0 else 0)                # alineadas contra el heroe
-            rows.append((int(x), y0 + i * (self.CH_H + self.CH_GAP), w_))
+            rows.append((int(x), y0 + ys[i], w_, hs[i]))
         return rows, (side, hx, cy)
 
-    def _chat(self, s, x, y, w_, h_, txt, num, hov, tail):
+    def opt_lines(self):
+        """Renglones de cada respuesta: word-wrap limpio dentro de CH_TXT_W (nunca cruzan la pantalla)."""
+        return [pwrap(str(o), self.CH_TXT_W) or [""] for o in self.opts]
+
+    def _chat(self, s, x, y, w_, h_, txt, num, hov, tail, pressed=False):
         """Una burbuja de respuesta: estilo chat del dialogo (fondo crema, borde oscuro), filo azul del heroe,
         numerito a la izquierda y colita hacia el heroe."""
         brd = (236, 196, 110) if hov else (34, 24, 30)
         bg = (255, 250, 236) if hov else (246, 240, 226)
         if hov:
             y -= 2
-        pygame.draw.rect(s, brd, (x - 2, y - 2, w_ + 4, h_ + 4), border_radius=9)
-        pygame.draw.rect(s, bg, (x, y, w_, h_), border_radius=8)
-        pygame.draw.rect(s, (150, 205, 255), (x + 3, y + 3, 3, h_ - 6), border_radius=2)       # filo del heroe
+        bx_, by_, bw_, bh_ = pix_box(s, x - 2, y - 2, w_ + 4, h_ + 4, bg, brd)               # borde nitido de pixel art
+        pygame.draw.rect(s, (150, 205, 255), (bx_ + 2 * PX, by_ + 3 * PX, PX, bh_ - 6 * PX))  # filo del heroe
         if tail is not None:
             side, hx, cy = tail
-            ty_ = y + h_ // 2
+            ty_ = by_ + bh_ // 2
             if side > 0:                                         # burbuja a la derecha: colita hacia la izquierda
-                pygame.draw.polygon(s, brd, ((x - 1, ty_ - 7), (x - 1, ty_ + 7), (x - 12, ty_ + 2)))
-                pygame.draw.polygon(s, bg, ((x + 1, ty_ - 4), (x + 1, ty_ + 4), (x - 7, ty_ + 2)))
+                pix_tail_h(s, bx_ + PX, ty_, -1, bg, brd)
             else:
-                pygame.draw.polygon(s, brd, ((x + w_ + 1, ty_ - 7), (x + w_ + 1, ty_ + 7), (x + w_ + 12, ty_ + 2)))
-                pygame.draw.polygon(s, bg, ((x + w_ - 1, ty_ - 4), (x + w_ - 1, ty_ + 4), (x + w_ + 7, ty_ + 2)))
-        pygame.draw.rect(s, (40, 30, 26), (x + 11, y + 5, 20, h_ - 10), border_radius=4)        # numero
-        text(s, str(num), x + 21, y + h_ // 2 - 8, self.CH_FS, (255, 236, 180), center=True, bold=True, shadow=False)
-        text(s, txt, x + 40, y + h_ // 2 - 8, self.CH_FS, (44, 34, 40), shadow=False)
+                pix_tail_h(s, bx_ + bw_ - PX, ty_, 1, bg, brd)
+        st = "press" if pressed else ("hov" if hov else "idle")
+        kc = keycap_art(str(num), st)                                                           # tecla fisica 1/2
+        kh = kc.get_height()
+        s.blit(kc, (bx_ + 5 * PX, by_ + (bh_ - kh) // 2 // PX * PX))                          # con aire contra los bordes
+        ls = pwrap(str(txt), self.CH_TXT_W) or [""]
+        ty = y + h_ // 2 - 7 - (len(ls) - 1) * self.CH_LH // 2                                 # renglones centrados
+        for j, ln in enumerate(ls):
+            ptext(s, ln, bx_ + 5 * PX + kc.get_width() + 10, ty + j * self.CH_LH, (44, 34, 40), mixed=True,
+                  outline=None, shadow_=False)
         return y
 
     def draw_choices(self, s, inp, game, box):
@@ -788,10 +1059,13 @@ class Dialogue:
         if tail is not None:                                     # etiqueta con el nombre del heroe sobre la columna
             x0 = min(r[0] for r in rows)
             self._label(s, self._hero_label(), x0 + 4, rows[0][1] - 26, (34, 24, 30), (40, 30, 26), _who_color("hero"))
-        for i, (x, y, w_) in enumerate(rows):
-            hov = inside(inp.mouse, x, y, w_, self.CH_H)
-            self._chat(s, x, y, w_, self.CH_H, self.opts[i], i + 1, hov, tail)
-            if clicked(inp, x, y, w_, self.CH_H) or inp.hit(pygame.K_1 + i):
+        keys = pygame.key.get_pressed()
+        mdown = pygame.mouse.get_pressed()[0]
+        for i, (x, y, w_, h_) in enumerate(rows):
+            hov = inside(inp.mouse, x, y, w_, h_)
+            prs = (i < 9 and keys[pygame.K_1 + i]) or (hov and mdown)
+            self._chat(s, x, y, w_, h_, self.opts[i], i + 1, hov, tail, prs)
+            if clicked(inp, x, y, w_, h_) or inp.hit(pygame.K_1 + i):
                 sfx("ui")
                 self.reply = dict(i=i, txt=str(self.opts[i]), shown=0.0, age=0.0, blip=0)
                 inp.clicks.clear()
@@ -1101,36 +1375,28 @@ class Hud:
         if t and not game.ui and not game.dlg.active:
             prompt_plate(s, t, W // 2, H - 112)
         notes(s, game)
+        time_card(s, game)
         award_banner(s, game)
 
-    PERK_UP_FROM = 4         # a partir de cuantas mejoras la fila se va ARRIBA A LA IZQUIERDA (bajo el panel)
-    PERK_PER_ROW = 8         # 8 fichas de 30 + 7 huecos de 4 = 268 px: entra en el ancho del panel de recursos (304)
+    PERK_PER_ROW = 5         # fichas por fila: si hay mas, la fila nueva se apila ENCIMA de la anterior
 
     def perk_row(self, s, game):
-        """Mejoras de la TRAGAPERRAS (solo G.perks) en fichas MICRO de pixel art (15x17 de arte x PX = 30x34).
-        Hasta 3: abajo a la derecha, al costado de la barra inferior (sin tocarla). Desde 4: TODAS pasan a una fila
-        ORDENADA pegada DEBAJO DEL PANEL DE RECURSOS (arriba a la izquierda, alineada con su borde; de a 8 por fila).
-        Nunca van arriba al centro (ahi estan el cartel de oleadas/mobs y la barra del jefe), nunca flotan a mitad de
-        pantalla y nunca tocan la hotbar. self.perk_bottom = borde inferior de la fila (el aviso de premio va debajo)."""
+        """Mejoras de la TRAGAPERRAS (solo G.perks) en fichas MICRO de pixel art (15x17 de arte x PX = 30x34),
+        SIEMPRE ancladas ABAJO A LA DERECHA, a la derecha de la barra inferior (sin tocarla) y con margen: filas de
+        hasta 5 que crecen hacia ARRIBA (la 6.a mejora abre una fila nueva encima), nunca hacia la izquierda ni hacia
+        el HUD de arriba. self.perk_top = borde superior del bloque (0 si no hay mejoras)."""
         self.perk_bottom = 0
+        self.perk_top = 0
         got = [(k, G.perks.get(k, 0)) for k in D.PERKS if G.perks.get(k, 0) > 0]
         if not got:
             return
-        tw, th, gp = 30, 34, 4
-        if len(got) < self.PERK_UP_FROM:
-            y = H - 10 - th
-            x = W - 12
-            for k, n in got:
-                x -= tw
-                s.blit(perk_micro(k, min(n, 5)), (x, y))
-                x -= gp
-            return
-        y0 = 8 + getattr(self, "ph", 98) + 6                        # justo debajo del panel de recursos
+        tw, th, gp, n_ = 30, 34, 4, self.PERK_PER_ROW
+        right, bottom = W - 12, H - 10
         for i, (k, n) in enumerate(got):
-            x = 8 + (i % self.PERK_PER_ROW) * (tw + gp)
-            y = y0 + (i // self.PERK_PER_ROW) * (th + gp)
+            x = right - (i % n_ + 1) * tw - (i % n_) * gp            # la 1.a mejora va pegada al borde derecho
+            y = bottom - (i // n_ + 1) * th - (i // n_) * gp
             s.blit(perk_micro(k, min(n, 5)), (x, y))
-        self.perk_bottom = y0 + ((len(got) - 1) // self.PERK_PER_ROW + 1) * (th + gp) - gp
+        self.perk_top = bottom - ((len(got) - 1) // n_ + 1) * (th + gp) + gp
 
     def clock(self, s):
         """Dia y hora (reloj ESTRICTO de 24 h: 00:00 a 23:59) en una plaquita de pixel con sol o luna."""
@@ -1525,10 +1791,25 @@ class InventoryUI:
             sfx("hurt")
             game.notify("%s no es para tu clase" % it["n"])
             return
-        if G.equip(i):
+        if self._equip(game, i):
             self.sel, self.sel_from = i, "bag"
             self.eq_flash = {sl: 0.45}
+
+    def _equip(self, game, i):
+        """Equipar con aviso claro: si el hueco estaba ocupado, lo de antes se SACA primero y va a la mochila
+        ("Guardaste Arco corto en la mochila"); si la mochila esta llena, no se toca nada y se avisa."""
+        sl = D.slot_of(i)
+        old = G.equipped.get(sl)
+        if G.equip(i):
             sfx("ui")
+            if old and old != i:
+                game.notify(G.equip_msg, old)
+                self.eq_flash = {sl: 0.45}
+            return True
+        sfx("hurt")
+        if G.equip_msg:
+            game.notify(G.equip_msg, old)
+        return False
 
     # ------------------------------------------------------------------ izquierda: equipo + personaje + rapidas
     def character(self, s, inp, game):
@@ -1548,10 +1829,10 @@ class InventoryUI:
                 s.blit(g_, (sx + 2, sy + 2))
             hold_ = self.hold
             if hold_ is not None and hold_[1] == "bag" and clicked(inp, sx, sy, 48, 48):
-                if D.slot_of(hold_[0]) == sl and G.can_use(hold_[0]) and G.equip(hold_[0]):   # soltar = equipar
-                    self.eq_flash = {sl: 0.45}
-                    self.sel, self.sel_from = hold_[0], "bag"
-                    sfx("ui")
+                if D.slot_of(hold_[0]) == sl and G.can_use(hold_[0]):                       # soltar = equipar
+                    if self._equip(game, hold_[0]):
+                        self.eq_flash = {sl: 0.45}
+                        self.sel, self.sel_from = hold_[0], "bag"
                 else:
                     sfx("hurt")
                     game.notify("%s no va en esa ranura" % D.item(hold_[0])["n"] if D.slot_of(hold_[0]) != sl
@@ -1564,7 +1845,11 @@ class InventoryUI:
                 if hov:
                     self.tip = (iid, "Clic: quitar")
                 if clicked(inp, sx, sy, 48, 48):
-                    G.unequip(sl)
+                    if G.unequip(sl):
+                        sfx("ui")
+                    else:
+                        sfx("hurt")
+                        game.notify(G.equip_msg)
             else:                                                   # vacia: silueta del tipo de objeto (el nombre,
                 gh = _ghost_icon(sl)                                    # que no entraba en 48 px, va al pasar el mouse)
                 if gh is not None:
@@ -1577,7 +1862,20 @@ class InventoryUI:
         P = self.pose
         P.bdy = 1.0 if math.sin(self.t * 2.4) > 0.5 else 0.0
         P.wa = 0.0 if G.kind() == "bow" else -76 + math.sin(self.t * 1.6) * 5
-        draw_rig(s, hero_rig(104), bx + 65, by + 192, P, owner=self.buf)      # retrato CON el equipo puesto
+        rod_ = G.rod()                                                     # caña equipada: en la mano (como en el mundo)
+        _fr, (piv_, _tip) = draw_rig(s, hero_rig(104), bx + 65, by + 192, P, weapon=rod_ is None, owner=self.buf)   # retrato CON el equipo puesto
+        if rod_ is None and G.unarmed():                                    # sin arma: el puño en la mano
+            from .entities import draw_fist
+            from .gear import LOOK_H
+            draw_fist(s, piv_, 0.0, 0.0, 255, max(1, round(104 / float(LOOK_H))))
+        if rod_ is not None:
+            from .icons import rod_held
+            from .gear import LOOK_H
+            spr_, hand_, _tp = rod_held(rod_, False)
+            k_ = max(1, round(104 / float(LOOK_H)))
+            if k_ > 1:
+                spr_ = pygame.transform.scale(spr_, (spr_.get_width() * k_, spr_.get_height() * k_))
+            s.blit(spr_, (round(piv_[0]) // 2 * 2 - hand_[0] * k_, round(piv_[1]) // 2 * 2 - hand_[1] * k_))
         y = y0 + 262
         text(s, "%s · Nivel %d" % (D.CLASSES[G.cls]["n"], G.level), x0, y, 18, GOLD, bold=True)
         draw_bar(s, x0, y + 24, 186, 8, G.xp / max(1, G.xp_needed(max(1, G.level))), (120, 230, 90), (10, 20, 10), (60, 120, 50))
@@ -1784,9 +2082,8 @@ class InventoryUI:
             ok = G.can_use(i)
             bx -= 16
             if btn(s, inp, bx, by, 112, 28, "Equipar [%s]" % S.label("interact") if ok else "No (clase)", ok, size=16):
-                if G.equip(i):
+                if self._equip(game, i):
                     self.eq_flash = {sl: 0.45}
-                sfx("ui")
             bx -= 102
         if it["t"] == "k":                                          # skins: se ponen y se sacan (se ven en el heroe)
             on = i in (G.looks.get("outfit"), G.looks.get("glow"))
@@ -2765,8 +3062,13 @@ def _stage_glow(w, h):
 QUEST_INFO = {
     "llave": ("Atrapa la llave", "kq", "Paco robó la llave del Maldito Jefe. ¡Atrapalo!"),
     "aldea": ("Bienvenida gnoma", "e1", "Conocé la aldea y a su alcalde."),
-    "pesquero": ("Permiso de navegación", "zr1", "Hablá con el Viejo Pesquero del muelle y superá su cuestionario para poder usar su barco."),
-    "ojo": ("El Ojo de Cíclope", "zey", "(Opcional) Pescá un Ojo de Cíclope para el caldo del Viejo Pesquero. Da recompensa."),
+    "ojo_repuesto": ("OJO DE REPUESTO", "zey",
+                     "El Viejo Pescador quiere un ojo de cíclope. Equipá la caña en el hueco de armas, acercate al agua y "
+                     "pescá: lo grande pica al final. Sacale el ojo al Cíclope (E) y llevaselo al viejo (seguí la flecha)."),
+    "cueva": ("La cueva del bosque", "x3",
+              "Detrás de la alcaldía, siguiendo el sendero hacia el bosque, hay una cueva: la primera mazmorra. "
+              "Explorala para hacerte más fuerte (arañas, murciélagos, serpientes y esqueletos)."),
+    "baba": ("Baba venenosa", "zbb", "Llevale la botella con baba venenosa de BaBouss al Viejo Pescador."),
     "barco": ("Máxima Potencia", "h2", "Subí al barco desde la punta del muelle y navegá hacia lo desconocido (recomendado nivel 6)."),
     "kraken": ("Tentass", "zt6", "Derrotá a Tentass, el calamar gigante que custodia el mar."),
     "princesa": ("Rescata a la princesa de esos traviesos", "zt6",
@@ -4278,9 +4580,20 @@ class FishingGame:
     3) ¡PICÓ!: la boya se hunde con un "!" -> apreta [E]/[Espacio]/clic a tiempo para CLAVAR.
     4) RECOGER: MANTENE apretado para recoger (sube el progreso) pero la TENSION sube; solta para aflojar.
        El pez da tirones. Si la tension llega al tope se corta la tanza; si el progreso cae a cero, se escapa.
-    Las cañas mejores dan mas tiempo para clavar y aguantan mas tension."""
-    def __init__(self, rod):
+    Las cañas mejores dan mas tiempo para clavar y aguantan mas tension.
+    epic=True (3a picada de OJO DE REPUESTO, ver pescador.py): al picar se congela un instante y el Viejo Pescador
+    dice "ese parece ser grande. . . "; despues la pelea es FRENETICA: tirones mas seguidos y fuertes pero siempre
+    AVISADOS ("¡TIRÓN!" en rojo 0.45 s antes), sacudon de pantalla, gotas de agua y sonido de carrete forzado."""
+    EPIC_INTRO = 2.6                        # segundos de la frase del viejo (todo congelado)
+    EPIC_TELL = 0.45                        # aviso antes de cada tiron en modo epico
+
+    def __init__(self, rod, epic=False):
         self.rod = rod
+        self.epic = epic
+        self.bit = False                    # llego a picar (cuenta como "picada" de la mision)
+        self.tell = 0.0                     # aviso de tiron en curso (modo epico)
+        self.drops = []                     # gotas de agua del modo epico (pantalla)
+        self.reel_sfx = 0.0
         k = {"zr1": 0, "zr2": 1, "zr3": 2}.get(rod, 0)
         self.window = 0.9 + 0.15 * k            # tiempo para clavar
         self.tough = 1.0 - 0.15 * k             # cuanto sube la tension al recoger
@@ -4383,16 +4696,20 @@ class FishingGame:
                 by += 2 if int(self.t * 2) % 2 else 0
             elif ph == "bite":
                 by += 6 + (2 if int(self.t * 20) % 2 else 0)          # se HUNDE
+            elif ph == "epic":
+                by += 10 + (4 if int(self.t * 30) % 2 else 0)            # el monstruo la arrastra al fondo
+                bx += math.sin(self.t * 23) * 4
             elif ph == "fight":
-                bx += math.sin(self.t * 7) * 10 * (1 + self.surge)
-                by += 4 + math.sin(self.t * 11) * 3
-        col = (240, 240, 240) if ph != "fight" else (255, int(240 - self.tension * 1.6), int(240 - self.tension * 2))
+                amp = 10 * (1 + self.surge) * (1.8 if self.epic else 1.0)
+                bx += math.sin(self.t * (13 if self.epic else 7)) * amp
+                by += 4 + math.sin(self.t * 11) * 3 * (2 if self.epic else 1)
+        col = (240, 240, 240) if ph not in ("fight", "epic") else (255, max(40, int(240 - self.tension * 1.6)), max(40, int(240 - self.tension * 2)))
         # tanza de PIXEL: puntos de 2x2 en la grilla del juego (tensa = recta; floja = curva que cuelga)
         n_ = max(8, int(dist(tip[0], tip[1], bx, by) / 4))
         for u in range(n_ + 1):
             k_ = u / float(n_)
             lx = tip[0] + (bx - tip[0]) * k_
-            ly = tip[1] + (by - tip[1]) * k_ + (0 if ph == "fight" else math.sin(k_ * math.pi) * 14)
+            ly = tip[1] + (by - tip[1]) * k_ + (0 if ph in ("fight", "epic") else math.sin(k_ * math.pi) * 14)
             pygame.draw.rect(s, col, (int(lx) // 2 * 2, int(ly) // 2 * 2, 2, 2))
         from .icons import bobber_sprite
         bs = bobber_sprite(1 if ph == "bite" else 0)
@@ -4415,32 +4732,79 @@ class FishingGame:
             if self._hit(inp) and self.t > 0.25:
                 return self._fail("Lo espantaste: esperá a que pique.")
             if self.t >= self.wait:
-                self.phase, self.t = "bite", 0.0
-                sfx("coin")
+                self.bit = True
                 for i in range(2):
                     self.splash.append([bx, by + 4, i * 0.1])
+                if self.epic:                                             # 3a picada: "ese parece ser grande. . . "
+                    self.phase, self.t = "epic", 0.0
+                    sfx("splash")
+                    sfx("boss")
+                    game.shake(8, 0.5)
+                    self._spray(bx, by, 26)
+                else:
+                    self.phase, self.t = "bite", 0.0
+                    sfx("coin")
+        elif ph == "epic":
+            game.shake(3 + 3 * min(1.0, self.t), 0.1)
+            if random.random() < dt * 14:
+                self._spray(bx, by, 4)
+            self._epic_say(s, game)
+            if self.t >= self.EPIC_INTRO:
+                self.phase, self.t = "bite", 0.0
+                self.window = max(self.window, 1.2)                       # justo: hay tiempo para clavar
+                self.progress, self.tension = 22.0, 18.0
+                self.surge_t = 1.0
+                sfx("coin")
         elif ph == "bite":
             ex_, ey_ = int(bx) // 2 * 2, int(by) // 2 * 2 - 40                # "!" de pixel sobre la boya
             if int(self.t * 10) % 2 == 0:
                 pygame.draw.rect(s, (20, 12, 16), (ex_ - 4, ey_ - 2, 8, 18))
                 pygame.draw.rect(s, (255, 226, 90), (ex_ - 2, ey_, 4, 8))
                 pygame.draw.rect(s, (255, 226, 90), (ex_ - 2, ey_ + 10, 4, 4))
-            self._hint_panel(s, "¡PICÓ!", (255, 226, 90), S.label("interact"), "CLAVAR", blink=True)
+            self._hint_panel(s, "¡¡PICÓ ALGO ENORME!!" if self.epic else "¡PICÓ!", (255, 90, 70) if self.epic else (255, 226, 90),
+                             S.label("interact"), "CLAVAR", blink=True)
             if self._hit(inp):
                 self.phase, self.t = "fight", 0.0
                 sfx("hit")
-                game.shake(3, 0.12)
+                game.shake(9 if self.epic else 3, 0.25 if self.epic else 0.12)
+                if self.epic:
+                    sfx("quake")
+                    self._spray(bx, by, 20)
             elif self.t > self.window:
                 return self._fail("Se escapó... (hay que clavar apenas pica)")
         elif ph == "fight":
             reel = self._reel(inp)
             self.surge_t -= dt
+            if self.epic and self.tell <= 0 and 0 < self.surge_t <= self.EPIC_TELL:
+                self.tell = self.surge_t                                  # AVISO: el tiron llega en 0.45 s
+                sfx("ui")
             if self.surge_t <= 0:                                         # tiron del pez
-                self.surge = 1.0
-                self.surge_t = random.uniform(0.7, 1.5)
+                self.surge = 1.45 if self.epic else 1.0
+                self.surge_t = random.uniform(1.2, 2.0) if self.epic else random.uniform(0.7, 1.5)
+                self.tell = 0.0
                 sfx("swing")
-            self.surge = max(0.0, self.surge - dt * 1.6)
-            if reel:
+                if self.epic:
+                    sfx("splash")
+                    game.shake(7, 0.22)
+                    self._spray(bx, by, 14)
+            self.tell = max(0.0, self.tell - dt)
+            self.surge = max(0.0, self.surge - dt * (2.0 if self.epic else 1.6))
+            if self.epic:                                                 # FRENETICO: mas lento de traer, mas tension
+                if reel:
+                    self.progress += 22 * dt
+                    self.tension += (38 + 90 * self.surge) * self.tough * dt
+                    self.reel_sfx -= dt
+                    if self.reel_sfx <= 0:                                # carrete forzado (feedback de fuerza)
+                        self.reel_sfx = max(0.06, 0.16 - self.tension / 1000.0)
+                        sfx("reel")
+                    if self.tension > 70:
+                        game.shake(1 + (self.tension - 70) / 12.0, 0.05)
+                else:
+                    self.tension -= 80 * dt
+                    self.progress -= (4 + 8 * self.surge) * dt
+                if random.random() < dt * 6:
+                    self._spray(bx, by, 2)
+            elif reel:
                 self.progress += 22 * dt
                 self.tension += (34 + 70 * self.surge) * self.tough * dt
             else:
@@ -4448,11 +4812,15 @@ class FishingGame:
                 self.progress -= (6 + 16 * self.surge) * dt
             self.tension = max(0.0, self.tension)
             self.draw_meter(s, reel)
+            if self.epic and self.tell > 0 and int(self.t * 14) % 2 == 0:
+                self._tell_panel(s)
             if self.tension >= 100:
                 sfx("hurt")
-                return self._fail("¡Se cortó la tanza! Aflojá cuando el pez tira.")
+                return self._fail("¡CRAC! Se cortó la tanza. Aflojá cuando grita ¡TIRÓN!" if self.epic
+                                  else "¡Se cortó la tanza! Aflojá cuando el pez tira.")
             if self.progress <= 0:
-                return self._fail("El pez se soltó y se fue nadando.")
+                return self._fail("Lo enorme se soltó y se hundió en lo oscuro." if self.epic
+                                  else "El pez se soltó y se fue nadando.")
             if self.progress >= 100:
                 self.caught = True
                 self.phase, self.t = "done", 0.0
@@ -4461,15 +4829,66 @@ class FishingGame:
                     self.splash.append([bx, by, i * 0.06])
         elif ph == "done":
             if self.caught:
-                self._hint_panel(s, "¡LO SACASTE!", (150, 255, 140))
-            if self.t > 0.7:
+                if self.epic:
+                    self._hint_panel(s, "¡¡ALGO GIGANTE SALE DEL AGUA!!", (255, 120, 90), blink=True)
+                    game.shake(6, 0.1)
+                    if random.random() < dt * 20:
+                        self._spray(bx, by, 6)
+                else:
+                    self._hint_panel(s, "¡LO SACASTE!", (150, 255, 140))
+            if self.t > (1.2 if self.epic else 0.7):
                 return "close"
         elif ph == "failed":
             if self.t > 0.5:
                 return "close"
         if ph in ("cast", "wait"):
             self._hint_panel(s, "ESPERÁ EL PIQUE...", (230, 226, 236), S.label("interact"), "PARA CLAVAR")
+        self._draw_spray(s, dt)
         return None
+
+    # ---- modo EPICO: gotas, frase del viejo y aviso de tiron
+    def _spray(self, x, y, n):
+        """Gotas de agua (pixel 2x2 / 4x4) que saltan desde la boya."""
+        for _ in range(n):
+            a = random.uniform(math.pi * 1.1, math.pi * 1.9)
+            v = random.uniform(120, 300)
+            self.drops.append([x, y, math.cos(a) * v, math.sin(a) * v, random.uniform(0.4, 0.8), random.choice((2, 2, 4))])
+        del self.drops[:-120]
+
+    def _draw_spray(self, s, dt):
+        for d in self.drops:
+            d[0] += d[2] * dt
+            d[1] += d[3] * dt
+            d[3] += 700 * dt
+            d[4] -= dt
+            if d[4] > 0:
+                c = (230, 245, 255) if d[5] == 2 else (120, 180, 235)
+                pygame.draw.rect(s, c, (int(d[0]) // 2 * 2, int(d[1]) // 2 * 2, d[5], d[5]))
+        self.drops = [d for d in self.drops if d[4] > 0]
+
+    def _epic_say(self, s, game=None):
+        """La frase del Viejo Pescador (texto EXACTO: pescador.BIG_LINE) como BURBUJA DE DIALOGO SOBRE EL, letra por
+        letra (mismo globo que los dialogos). Si el viejo quedo fuera de cuadro, el globo sale del borde de la pantalla
+        del lado donde esta el (nunca como cartel abajo)."""
+        from .pescador import BIG_LINE, WHO
+        n = min(len(BIG_LINE), int(self.t * 22))
+        w = game.world if game is not None else None
+        fi = getattr(w, "fisher", None) if w is not None else None
+        if game is None or fi is None:
+            return
+        d = game.dlg
+        anc = d.anchor(game, fi)
+        if anc is None:                                            # fuera de cuadro: desde el borde, hacia el
+            ox, oy = w.cam
+            anc = (max(70, min(W - 70, fi.x - ox)), max(60, min(H - 160, fi.y - oy - 64)))
+        d.draw_bubble(s, anc, BIG_LINE[:n], "npc", layout=BIG_LINE, lab=WHO, typed=True)
+
+    def _tell_panel(self, s):
+        pw = 180
+        x, y = self._panel_rect(pw, 30)
+        y -= 104
+        s.blit(gframe(pw, 30, "sel"), (x, y))
+        ptext(s, "¡TIRÓN! ¡AFLOJÁ!", x + pw // 2, y + 8, (255, 70, 50), center=True)
 
     def _fail(self, msg):
         self.fail_msg = msg
@@ -4483,7 +4902,8 @@ class FishingGame:
         pw, ph = 340, 96
         x, y = self._panel_rect(pw, ph)
         s.blit(gframe(pw, ph, "sel" if self.tension > 80 else "idle"), (x, y))
-        ptext(s, "¡A RECOGER!", x + 14, y + 10, (255, 230, 120))
+        ptext(s, "¡ES ENORME! ¡AGUANTÁ!" if self.epic else "¡A RECOGER!", x + 14, y + 10,
+              (255, 120, 90) if self.epic else (255, 230, 120))
         w_art = (pw - 28) // PX
         pr = max(0.0, min(1.0, self.progress / 100.0))
         HI.xp_bar(s, x + 14, y + 32, w_art, pr, col=(110, 210, 90), hi=(190, 255, 160), bg=(24, 44, 26), segs=20)

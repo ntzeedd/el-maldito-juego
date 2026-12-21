@@ -1,15 +1,16 @@
 """Pantalla de OPCIONES (se abre desde el menu principal y desde la pausa).
 
-Pestanas: Controles (remapeo) | Audio (sliders) | Graficos (calidad) | Pantalla (resolucion y FPS).
+Pestanas: Controles (remapeo) | Audio (sliders) | Graficos (calidad) | Pantalla (resolucion y FPS) | Mira (crosshair).
 Uso:  self.sub = Options();   luego   if self.sub.update_draw(s, inp, game) == "close": self.sub = None
 Todo se guarda en opciones.json al cerrar (settings.S.save()).
 """
 import pygame
 from .core import *
-from .settings import S, ACTIONS, ALIAS, QUALITY, RESOLUTIONS, FPS_CAPS, SCALE_MODES, VIEW_LABELS, fps_label, key_label
-from .ui import panel, btn, GOLD, dim
+from .settings import S, ACTIONS, ALIAS, QUALITY, RESOLUTIONS, FPS_CAPS, SCALE_MODES, VIEW_LABELS, fps_label, key_label, \
+    XH_COLORS, XH_LIMITS
+from .ui import panel, btn, GOLD, dim, crosshair_art
 
-TABS = ("Controles", "Audio", "Gráficos", "Pantalla")
+TABS = ("Controles", "Audio", "Gráficos", "Pantalla", "Mira")
 QUALITY_INFO = (
     "Bajo: sin luciérnagas/polvo, sin viñeta ni estela del dash, 30% de partículas, solo la luz del héroe. Para PCs lentas.",
     "Medio: ambiente y viñeta activados, estela del dash, 70% de partículas.",
@@ -138,6 +139,42 @@ class Options:
         if changed:
             S.apply_display(game)
 
+    def stepper(self, s, inp, x, y, label, key):
+        """Fila "Etiqueta  [-] valor [+]" para un entero de la mira (limites en settings.XH_LIMITS)."""
+        lo, hi = XH_LIMITS[key]
+        v = getattr(S, key)
+        text(s, label, x, y + 4, 20)
+        if btn(s, inp, x + 180, y, 34, 30, "-", enabled=v > lo, size=20):
+            v = max(lo, v - 1)
+        text(s, "%d px" % v, x + 252, y + 4, 20, center=True)
+        if btn(s, inp, x + 290, y, 34, 30, "+", enabled=v < hi, size=20):
+            v = min(hi, v + 1)
+        setattr(S, key, v)
+
+    def tab_crosshair(self, s, inp):
+        """MIRA de partida (estilo Streets of Rogue) personalizable como en Valorant. Se guarda en opciones.json."""
+        x = PX + 40
+        S.xh_on = self.toggle(s, inp, x, PY + 112, "Mostrar la mira en partida (si no, el puntero del sistema)", S.xh_on)
+        text(s, "Color", x, PY + 156, 20, GOLD)
+        c = self.choices(s, inp, x, PY + 180, [n for n, _ in XH_COLORS], S.xh_col, w=82, h=30, gap=5, size=15)
+        if c >= 0:
+            S.xh_col = c
+        self.stepper(s, inp, x, PY + 226, "Grosor", "xh_thick")
+        self.stepper(s, inp, x, PY + 264, "Longitud", "xh_len")
+        self.stepper(s, inp, x, PY + 302, "Apertura (gap)", "xh_gap")
+        S.xh_outline = self.toggle(s, inp, x, PY + 342, "Contorno", S.xh_outline)
+        S.xh_dot = self.toggle(s, inp, x + 210, PY + 342, "Punto central", S.xh_dot)
+        S.xh_alpha = max(0.1, self.slider(s, inp, x, PY + 396, 400, "Opacidad", S.xh_alpha, "xa"))
+        bx, by, bw, bh = PX + PW - 300, PY + 226, 256, 150      # vista previa (x2, sobre pasto y sobre oscuro)
+        pygame.draw.rect(s, (52, 92, 48), (bx, by, bw // 2, bh))
+        pygame.draw.rect(s, (20, 18, 28), (bx + bw // 2, by, bw - bw // 2, bh))
+        pygame.draw.rect(s, (90, 94, 116), (bx, by, bw, bh), 2)
+        sp, o = crosshair_art(S.xhair())
+        big = pygame.transform.scale(sp, (sp.get_width() * 2, sp.get_height() * 2))
+        for cx in (bx + bw // 4, bx + 3 * bw // 4):
+            s.blit(big, (cx - 2 * o, by + bh // 2 - 2 * o))
+        text(s, "Vista previa (x2)", bx + bw // 2, by + bh + 6, 16, (150, 156, 175), center=True)
+
     def toggle_fs(self, s, inp):
         fs = S.fullscreen
         if btn(s, inp, PX + 40, PY + 194, 70, 34, "SÍ" if fs else "NO", selected=fs, size=20):
@@ -162,8 +199,10 @@ class Options:
             self.tab_audio(s, inp)
         elif self.tab == 2:
             self.tab_graphics(s, inp, game)
-        else:
+        elif self.tab == 3:
             self.tab_display(s, inp, game)
+        else:
+            self.tab_crosshair(s, inp)
         if self.msg_t > 0:
             self.msg_t -= game.dt_real
             text(s, self.msg, W // 2, PY + PH - 42, 18, (150, 255, 170), center=True, outline=True)
@@ -175,8 +214,10 @@ class Options:
                 S.master, S.music, S.sfx = 0.8, 0.7, 0.8; S.apply_audio()
             elif self.tab == 2:
                 S.quality, S.show_fps, S.lighting = 2, False, True; game.show_fps = False
-            else:
+            elif self.tab == 3:
                 S.res, S.fullscreen, S.fps, S.scale_mode = 0, False, 1, 0; S.apply_display(game)
+            else:
+                S.reset_xhair()
         close = btn(s, inp, PX + PW - 230, by, 200, 40, "Volver", size=22)
         if (inp.hit(pygame.K_ESCAPE) and not was_listening) or close:
             S.save()

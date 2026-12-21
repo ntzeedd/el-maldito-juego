@@ -634,7 +634,7 @@ def _look_key(lk):
 def gear_key():
     eq = G.equipped
     lk = getattr(G, "looks", None) or {}
-    return (G.cls, eq.get("w"), eq.get("a"), eq.get("r"), lk.get("outfit"), lk.get("glow"),
+    return (G.cls, eq.get("w") or D.FISTS, eq.get("a"), eq.get("r"), lk.get("outfit"), lk.get("glow"),
             tuple(G.tint) if G.tint else None, _look_key(lk))
 
 
@@ -688,8 +688,11 @@ def hero_rig(h, flip=False, key=None):
             nb.blit(sf, (0, grow * PX))
             setattr(R, name, nb)
     R.body = _up(body)
-    wl = weapon_layer(wid, rid, GLOW.get(base_id(glow)) if glow else None) if wid else None
-    if wl is None and (rid or glow) and base.wpn is not None:
+    fists = wid == D.FISTS                                         # hueco de arma vacio: SIN arma en la mano
+    if fists:
+        R.wpn = None
+    wl = weapon_layer(wid, rid, GLOW.get(base_id(glow)) if glow else None) if wid and not fists else None
+    if wl is None and not fists and (rid or glow) and base.wpn is not None:
         wl = _decorate_png_weapon(base, rid, GLOW.get(base_id(glow)) if glow else None)
     if wl is not None:
         R.wpn, R.wpiv, R.wlen, R.rest = wl

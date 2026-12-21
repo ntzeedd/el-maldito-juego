@@ -52,6 +52,17 @@ class State:
         self.best_wave = 1
         self.hp = None
         self.buffs = dict(str=0.0, res=0.0, reg=0.0)
+        self.equip_msg = ""      # ultimo aviso de equipar (mochila llena / que se guardo en la mochila)
+        self.start_kit()
+
+    def start_kit(self):
+        """EQUIPO INICIAL: el arma basica de la clase (espada, baston, garrote, daga o arco) y la ropa con stats base
+        (Tunica de cuero) quedan EQUIPADAS desde el primer segundo (data.START_KIT)."""
+        wpn, arm = D.START_KIT.get(self.cls, (None, "ar1"))
+        for sl, i in (("w", wpn), ("a", arm)):
+            if i and i in D.ITEMS and self.can_use(i) and not self.equipped.get(sl):
+                self.equipped[sl] = i
+        self.recompute()
 
     # ---------- formulas ----------
     # Atributos: strength (Fuerza), vitality (Vitalidad), agility (Agilidad) y focus (atributo de CLASE, ver data.CLASS_STATS).
@@ -90,9 +101,11 @@ class State:
         tipo del ataque basico de la clase (D.MAGIC_CLASSES). La carta "Daño de ataque" suma a todo; "Daño físico" y
         "Daño mágico" multiplican solo los golpes de su tipo."""
         if magic is None:
-            magic = self.cls in D.MAGIC_CLASSES
+            magic = self.cls in D.MAGIC_CLASSES and not self.unarmed()      # las trompadas son fisicas
         base = (D.CLASSES[self.cls]["dmg"] + self.strength * 3.6 + max(0, self.level - 1) * 1.2 + self.gear["dm"]
                 + self.u("dmg"))
+        if self.unarmed():
+            base *= D.FIST["mult"]
         kind = 1 + self.u("mag" if magic else "phys") / 100.0
         return base * (1.3 if self.buffs["str"] > 0 else 1.0) * (1 + 0.06 * self.f("mago")) * kind
 
@@ -158,8 +171,13 @@ class State:
                 n += self.up.get(ek, 0) * (D.EPIC_PERK if pk else 1)
         return n
 
+    def unarmed(self):
+        """Hueco de arma VACIO: se pelea a puños (cualquier clase)."""
+        return not self.equipped.get("w")
+
     def kind(self):
-        return D.CLASSES[self.cls]["kind"]
+        """Tipo de ataque basico: el de la clase (melee / staff / bow) o "fist" si no hay arma equipada."""
+        return "fist" if self.unarmed() else D.CLASSES[self.cls]["kind"]
 
     def proj_count(self):
         return (3 if self.cls == "mago" else 1) + self.perk("multi")
@@ -169,7 +187,8 @@ class State:
 
     def cooldown(self):
         """Tiempo entre ataques: la Agilidad tambien acelera los golpes (-1.5% por punto)."""
-        return D.CLASSES[self.cls]["cd"] * (0.9 ** self.perk("quick")) * (0.985 ** self.agility) / (1 + self.u("aspd") / 100.0)
+        cd = D.FIST["cd"] if self.unarmed() else D.CLASSES[self.cls]["cd"]
+        return cd * (0.9 ** self.perk("quick")) * (0.985 ** self.agility) / (1 + self.u("aspd") / 100.0)
 
     def armor_mult(self):
         return (D.CLASSES[self.cls]["arm"] * (1 - min(0.8, self.gear["ar"] / 100.0)) * (0.6 if self.buffs["res"] > 0 else 1.0)
@@ -303,14 +322,33 @@ class State:
         c = D.item(i).get("c", "")
         return c == "" or c == self.cls
 
+    def bag_room_after(self, add=None, remove=None):
+        """True si la mochila (data.BAG_CELLS casillas) tiene lugar despues de sacar `remove` y guardar `add`."""
+        ids = {k for k, n in self.inv.items() if n > 0}
+        if remove and self.inv.get(remove, 0) == 1:
+            ids.discard(remove)
+        if add:
+            ids.add(add)
+        return len(ids) <= D.BAG_CELLS
+
     def equip(self, i):
+        """Equipa i en su hueco. Si el hueco estaba OCUPADO (p. ej. la caña sobre el arco), primero se SACA lo que
+        habia y vuelve a la mochila; si no hay lugar en la mochila, no se cambia nada (self.equip_msg explica por
+        que). Al equipar la caña sobre un arma, se recuerda esa arma (flags["rod_prev_w"], ver rearm)."""
+        self.equip_msg = ""
         sl = D.slot_of(i)
         if not sl or not self.can_use(i) or self.inv.get(i, 0) < 1:
             return False
         old = self.equipped.get(sl)
+        if old and old != i and not self.bag_room_after(add=old, remove=i):
+            self.equip_msg = "Mochila llena: no hay lugar para guardar %s" % D.item(old)["n"]
+            return False
         self.take(i)
         if old:
             self.give(old)
+            self.equip_msg = "Guardaste %s en la mochila" % D.item(old)["n"]
+            if D.is_rod(i) and not D.is_rod(old):
+                self.flags["rod_prev_w"] = old
         self.equipped[sl] = i
         self.recompute()
         return True
@@ -325,10 +363,16 @@ class State:
         return True
 
     def unequip(self, sl):
+        self.equip_msg = ""
+        cur = self.equipped.get(sl)
+        if cur and not self.bag_room_after(add=cur):
+            self.equip_msg = "Mochila llena: no hay lugar para %s" % D.item(cur)["n"]
+            return False
         i = self.equipped.pop(sl, None)
         if i:
             self.give(i)
         self.recompute()
+        return True
 
     def give(self, i, n=1):
         self.inv[i] = self.inv.get(i, 0) + n
@@ -349,10 +393,40 @@ class State:
         return self.inv.get(i, 0) > 0 or i in self.equipped.values()
 
     def rod(self):
-        """La MEJOR caña que tenes (ya no hay ranura Herramienta: al pescar el heroe guarda el arma y saca la caña)."""
+        """La caña EQUIPADA en el hueco de armas ("w"), o None. Para pescar hay que equiparla (inventario [I])."""
         self._drop_tool_slot()
+        w = self.equipped.get("w")
+        return w if D.is_rod(w) else None
+
+    def has_rod(self):
+        """Tenes alguna caña (en la mochila o equipada). Sirve para no regalar duplicados."""
+        return any(self.has(k) for k in D.ROD_IDS)
+
+    def equip_rod(self):
+        """Equipa la mejor caña de la mochila en el hueco de armas; el arma que tenias vuelve a la mochila y se
+        recuerda en flags["rod_prev_w"] (ver rearm). Devuelve el id de la caña o None."""
+        if self.rod():
+            return self.rod()
         for k in D.ROD_IDS:
             if self.inv.get(k, 0) > 0:
+                prev = self.equipped.get("w")
+                if self.equip(k):
+                    if prev:
+                        self.flags["rod_prev_w"] = prev
+                    return k
+        return None
+
+    def rearm(self):
+        """Saca la caña del hueco de armas y vuelve a equipar el arma de antes (si sigue en la mochila).
+        Devuelve el id del arma equipada o None."""
+        if not self.rod():
+            return self.equipped.get("w")
+        self.unequip("w")
+        prev = self.flags.pop("rod_prev_w", None)
+        if prev and self.inv.get(prev, 0) > 0 and self.can_use(prev) and self.equip(prev):
+            return prev
+        for k in sorted(self.inv, key=lambda i: -D.item(i).get("bn", {}).get("dm", 0)):   # si no, la mejor que tengas
+            if D.slot_of(k) == "w" and not D.is_rod(k) and self.can_use(k) and self.equip(k):
                 return k
         return None
 
@@ -439,8 +513,16 @@ class State:
         if self.points > 0:                          # puntos de atributo sin gastar (sistema viejo) -> elecciones de cartas
             self.card_queue = list(self.card_queue) + [self.level] * int(self.points)
             self.points = 0
-        if "permit" not in self.sea:                 # partidas viejas: si ya hiciste el cuestionario, conservas el permiso
+        if "permit" not in self.sea:                 # partidas viejas: si ya tenias el barco, conservas el permiso
             self.sea["permit"] = bool(self.sea.get("met") or self.sea.get("boat"))
+        # OJO DE REPUESTO: se ELIMINO el cuestionario del Viejo Pescador y su encargo opcional del ojo. Las misiones viejas
+        # "pesquero" y "ojo" desaparecen del libro (el permiso de navegacion ya ganado se conserva en sea["permit"]).
+        # Si el ojo viejo ya se habia entregado, OJO DE REPUESTO queda cumplida; si lo tenias en la mochila, se
+        # puede entregar con la mision nueva.
+        for old_q in ("pesquero", "ojo"):
+            self.quests.pop(old_q, None)
+        if self.sea.get("eye") and self.quests.get("ojo_repuesto") != "hecha":
+            self.quests["ojo_repuesto"] = "hecha"
         try:                                         # partidas viejas con la hora pasada de 24 (p. ej. 29:15)
             h = float(self.hour)
             if h >= 24.0 or h < 0:

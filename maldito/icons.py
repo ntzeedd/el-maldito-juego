@@ -146,7 +146,7 @@ def coin(col=(200, 140, 60)):
 
 
 # ---- CAÑAS DE PESCAR (pixel art real, #2): mango de corcho, carrete de metal con manivela, vara con anillas,
-# puntera de color, tanza y boya roja/blanca. Una paleta por caña (madera / bambu / caña del Pesquero).
+# puntera de color, tanza y boya roja/blanca. Una paleta por caña (madera / bambu / caña del Viejo Pescador).
 ROD_PAL = {
     "zr1": dict(wood=(156, 106, 58), dark=(104, 66, 36), hi=(204, 156, 96), tip=(230, 60, 50), line=(236, 236, 236)),
     "zr2": dict(wood=(132, 176, 72), dark=(82, 120, 44), hi=(186, 220, 120), tip=(250, 210, 70), line=(236, 236, 236)),
@@ -435,6 +435,7 @@ def _glow_sword(c):
 
 DIBUJOS = {
     "x1": _bone, "x2": _leather, "x3": _crystal, "zey": _eye, "ch": _churu,
+    "zbb": lambda: potion((110, 200, 60), big=True, cork=(90, 60, 40)),        # botella con baba venenosa (BaBouss)
     "r5": lambda: ring((60, 200, 90)), "r6": lambda: ring((90, 220, 255)), "r7": lambda: ring((120, 20, 30), (150, 150, 160)),
     "p5": lambda: potion((235, 30, 50), big=True), "p6": lambda: potion((255, 200, 60), big=True, cork=(201, 162, 39)),
     "p7": lambda: potion((255, 110, 30)),

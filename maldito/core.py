@@ -15,7 +15,7 @@ def res(rel):
 # de archivos en memoria del navegador y partida.json / opciones.json se copian a localStorage para no perderlos al
 # recargar la pagina. En Windows (WEB = False) nada de esto se usa.
 WEB = sys.platform == "emscripten"
-_WEB_FILES = ("partida.json", "opciones.json")
+_WEB_FILES = ("partida.json", "opciones.json", "logros.json")
 _web_restored = False
 
 
@@ -422,7 +422,7 @@ def item_icon(icon, h=40):
 
 
 # ---------------- texto (TTF incluida + cache: nitido y rapido) ----------------
-VERSION = "1.0.18"
+VERSION = "1.0.19"
 _fonts = {}
 _text_cache = {}
 _FONT_REG = res("assets/fonts/DejaVuSans.ttf")
@@ -1238,6 +1238,13 @@ SFX = {
     "boss": ([80, 70, 60], 0.7, 0.45, "square", -0.3, 0.3), "ui": ([500], 0.04, 0.15, "square", 0, 0),
     "shoot": ([700, 500], 0.07, 0.15, "sine", -0.4, 0.2), "quake": ([60, 50], 0.5, 0.5, "square", 0, 0.6),
     "meow": ([700, 900, 650], 0.25, 0.2, "sine", 0.1, 0.0), "horn": ([196, 196, 262], 0.6, 0.3, "square", 0, 0),
+    # OJO DE REPUESTO: salpicon de agua, rugido del Cíclope y carrete forzado del minijuego epico
+    "splash": ([320, 200, 140], 0.35, 0.3, "sine", -0.5, 0.85),
+    "roar": ([110, 96, 80, 62], 0.9, 0.45, "square", -0.35, 0.45),
+    "reel": ([1250, 980], 0.035, 0.1, "square", 0.0, 0.3),
+    # puertas de la cabaña: crujido de bisagra al abrir y golpe sordo de madera al cerrar
+    "door": ([210, 260, 190], 0.16, 0.12, "sine", 0.25, 0.35),
+    "door_close": ([120, 90], 0.09, 0.28, "square", -0.4, 0.6),
 }
 
 
@@ -1288,6 +1295,50 @@ def footstep(surf="pasto"):
 
 
 VOL = {"sfx": 0.64, "music": 0.56}            # los fija settings.apply_audio() (maestro x canal)
+
+
+# ---------------- MARTILLO DEL HERRERO (golpe de acero sobre el yunque) ----------------
+# Sintesis por capas, sin archivos: CLANG = parciales metalicos INARMONICOS (relacion de un yunque: 1, 2.76, 5.40,
+# 8.93) con caida larga + CHOQUE = rafaga de ruido brillante de 6 ms + CUERPO = seno grave cortito (el peso del
+# martillo). 4 variantes de tono (x0.92..x1.08) para que no suene a loop. anvil_hit(dist) atenua con la distancia.
+_anvil = []
+ANVIL_RANGE = 420.0              # px: a esta distancia (o mas) ya no se oye
+
+
+def _make_anvil(pitch):
+    rate = 22050
+    dur = 0.42
+    n = int(rate * dur)
+    buf = array.array("h")
+    base = 1180.0 * pitch
+    parts = ((1.0, 1.0, 0.10), (2.76, 0.55, 0.07), (5.40, 0.32, 0.045), (8.93, 0.18, 0.03))
+    rnd = random.Random(int(pitch * 1000))
+    for i in range(n):
+        t = i / rate
+        v = 0.0
+        for r_, a_, tau in parts:
+            v += math.sin(TAU * base * r_ * t) * a_ * math.exp(-t / tau)
+        v += math.sin(TAU * 140 * pitch * t) * 0.6 * math.exp(-t / 0.03)            # cuerpo: el peso del golpe
+        if t < 0.006:
+            v += rnd.uniform(-1, 1) * 0.9 * (1 - t / 0.006)                           # choque
+        v = math.tanh(v * 1.1) * min(1.0, i / 20.0)
+        buf.append(int(v * 0.55 * 32000))
+    return pygame.mixer.Sound(buffer=buf.tobytes())
+
+
+def anvil_hit(d=0.0):
+    """Martillazo sobre el yunque, con variacion de tono y volumen segun la distancia d (px) al heroe."""
+    if not _mixer() or d >= ANVIL_RANGE:
+        return
+    try:
+        if not _anvil:
+            _anvil.extend(_make_anvil(p_) for p_ in (0.92, 0.97, 1.03, 1.08))
+        snd = random.choice(_anvil)
+        k = max(0.0, 1.0 - d / ANVIL_RANGE)
+        snd.set_volume(min(1.0, VOL["sfx"] * 0.55 * (0.15 + 0.85 * k * k) * random.uniform(0.9, 1.05)))
+        snd.play()
+    except Exception:
+        pass
 
 
 # ---------------- GOLPES Y MUERTES (sintesis por capas, sin archivos) ----------------

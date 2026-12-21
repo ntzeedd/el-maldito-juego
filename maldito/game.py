@@ -12,6 +12,8 @@ from . import fortaleza as FZ
 from .story import Story, Script, Say, Fade
 from . import ui as U
 from . import consola as CON
+from . import pescador as PZ
+from . import cueva as CV
 from .leviatan import QTE_ACTS
 
 
@@ -59,6 +61,8 @@ class Game:
         self.shake_t = 0.0
         self.hitstop_t = 0.0
         self.fade = 1.0                # arranca en negro y aclara (fade-in inicial)
+        self.sleep_fx = None           # sueño estilo Project Zomboid: reloj girando sobre el negro (ui.sleep_clock_layer)
+        self.time_card = None          # cartel de hora arriba al centro: [texto, segundos] (ui.time_card)
         self.fade_target = 0.0
         self.flash_col = None
         self.flash_t = 0.0
@@ -201,6 +205,18 @@ class Game:
                 bl.fill((0, 0, 0))
             bl.set_alpha(int(255 * min(1, self.fade)))
             win.blit(bl, (0, 0))
+        if self.sleep_fx and self.scene != "menu":          # reloj del sueño SOBRE el negro
+            from .ui import sleep_clock_layer
+            win.blit(self._upscale(sleep_clock_layer(self.sleep_fx), "sleep"), (ox, oy))
+
+    def cursor_vis(self, on):
+        """Muestra u oculta el puntero del sistema (en partida lo reemplaza la mira). Solo llama a SDL si cambia."""
+        if getattr(self, "_cur_on", None) is not on:
+            self._cur_on = on
+            try:
+                pygame.mouse.set_visible(on)
+            except pygame.error:
+                pass
 
     # ---------- transiciones (fade a negro -> accion -> fade de vuelta)
     def transition(self, fn):
@@ -343,6 +359,8 @@ class Game:
             p = w.player
             z = Zeed(p.x - 30, p.y + 14)
             w.pets.append(z)
+        if getattr(z, "bed_nap", False):                         # se fue de la cabaña mientras Zeed dormia la siesta
+            z.bed_nap, z.scripted = False, False
         z.official, z.mode, z.visible = True, "follow", True
         if dist(z.x, z.y, w.player.x, w.player.y) > 200:         # nace junto al heroe, no en otra punta del mapa
             z.x, z.y = w.free_spot(w.player.x - 30, w.player.y + 14, 8)
@@ -350,13 +368,15 @@ class Game:
     # ---------- zonas
     def set_zone(self, name, spawn=None, keep_pets=True):
         prev = self.world.player if self.world else None
-        classes = dict(campo=Field, aldea=Village, cabana=Cabin, mar=Sea, continente=Continent, fortaleza=Fortress)
+        classes = dict(campo=Field, aldea=Village, cabana=Cabin, mar=Sea, continente=Continent, fortaleza=Fortress,
+                       cueva=CV.Cave)
         w = classes[name](self)
         self.zone_name = name
         if name in ("campo", "aldea", "continente"):
             G.zone = name
         px, py = spawn or {"campo": (w.W / 2 - 40, w.H / 2 + 60), "aldea": (1000, 700) if G.flags.get("arrived") or not G.flags.get("portal") else (1000, 700),
-                           "cabana": (360, 400), "mar": (480, 440), "continente": (0, 0), "fortaleza": Fortress.SPAWN}[name]
+                           "cabana": Cabin.SPAWN, "mar": (480, 440), "continente": (0, 0), "fortaleza": Fortress.SPAWN,
+                           "cueva": CV.ENTRY}[name]
         if name == "aldea" and not spawn and G.flags.get("arrived"):
             px, py = Village.DOOR[0], Village.DOOR[1] + 40
         w.player = Player(px, py)
@@ -407,10 +427,17 @@ class Game:
             pt.visible = pt.visible if pt.mode != "sleep" else False
 
     def go_cabin(self):
-        return self._travel(lambda: self.set_zone("cabana", spawn=(360, 400)))
+        return self._travel(lambda: self.set_zone("cabana", spawn=Cabin.SPAWN))
 
     def go_village(self):
         return self._travel(lambda: self.set_zone("aldea", spawn=(Village.DOOR[0], Village.DOOR[1] + 40)))
+
+    def go_cave(self):
+        """Entrada a la CUEVA DEL BOSQUE (primera mazmorra) desde el sendero detras de la alcaldia."""
+        return self._travel(lambda: self.set_zone("cueva", spawn=CV.ENTRY))
+
+    def leave_cave(self):
+        return self._travel(lambda: self.set_zone("aldea", spawn=Village.CAVE_OUT))
 
     def _travel(self, fn):
         yield Fade(1)
@@ -651,11 +678,16 @@ class Game:
         self.ui_used = False
         # --- fundido comun a todas las pantallas (menu, juego, pausa, game over)
         self.fade += clamp(self.fade_target - self.fade, -dt_real * 2.4, dt_real * 2.4)
+        if self.time_card:
+            self.time_card[1] -= dt_real
+            if self.time_card[1] <= 0:
+                self.time_card = None
         if self.pending is not None and self.fade >= 0.98:
             fn, self.pending = self.pending, None
             fn()                                   # cambio de escena con la pantalla en negro
             self.fade_target = 0.0
         if self.scene == "menu":
+            self.cursor_vis(True)
             s.fill((0, 0, 0))
             self.menu.update_draw(s, inp, self)
             flush_late()
@@ -750,6 +782,7 @@ class Game:
             for _ in range(steps):
                 w.update(dt / steps, inp)
             self.ambient(dt)
+            PZ.tick(self, dt)                                   # OJO DE REPUESTO: cadaver persistente + flecha al pescador
             if self.zone_name == "aldea":
                 self.village_tick(dt)
             self.autosave_t -= dt
@@ -788,6 +821,11 @@ class Game:
         if cine:
             w.draw_cine(s)
         self.draw_vignette(s, dt_real, p)
+        xh = S.xh_on and self.ui is None and not self.dlg.active and self.death is None and not cine
+        if xh:                                                    # MIRA de partida (ui.crosshair_art, Opciones > Mira)
+            kick = 2 if p.state in ("windup", "strike") else 0
+            U.draw_crosshair(s, inp.mouse, S.xhair(), kick)
+        self.cursor_vis(not xh)
         hi = HIRES["on"]
         if hi and (self.dlg.active or self.ui is not None or self.death is not None):
             # texto nitido: los paneles modales van en su propia capa transparente (tapan el texto del HUD)
@@ -796,6 +834,7 @@ class Game:
             hires_stage(1)
             s = self.ui_layer
         if self.dlg.active:
+            self.dlg.hud_ph = getattr(self.hud, "ph", 98)          # los globos esquivan el panel de recursos
             self.dlg.update_draw(s, inp, self)
         elif self.ui is not None:
             if self.ui is not self.ui_ref:                 # modal nuevo: aparece con fundido (0.18 s)
@@ -889,6 +928,8 @@ class Game:
             return (50, 64, 90)
         if z == "fortaleza":
             return (92, 80, 104)                            # calabozo: penumbra con antorchas
+        if z == "cueva":
+            return (66, 60, 84)                             # cueva: oscura, con antorchas y cristales
         return None
 
     def draw_lighting(self, s, w, dt):
@@ -955,6 +996,9 @@ class Game:
                 self.black.fill((0, 0, 0))
             self.black.set_alpha(int(255 * min(1, self.fade)))
             s.blit(self.black, (0, 0))
+        if self.sleep_fx and self.scene != "menu":          # reloj del sueño SOBRE el negro (sin capa de alta resolucion)
+            from .ui import sleep_clock_layer
+            s.blit(sleep_clock_layer(self.sleep_fx), (0, 0))
 
     def draw_vignette(self, s, dt, p):
         """Borde rojo al recibir dano y latido permanente con poca vida."""
@@ -1025,6 +1069,9 @@ class Game:
 
     def draw_overlays(self, s):
         p = self.world.player
+        ov_ = getattr(self.world, "draw_overlay", None)            # capa propia de la zona (moco de la cueva)
+        if ov_ is not None:
+            ov_(s)
         # (la noche de la aldea ahora la hace draw_lighting)
         if self.pulse_t > 0 and self.pulse_col:
             self.pulse_t -= self.dt_real
@@ -1066,7 +1113,7 @@ class Game:
                 pygame.draw.circle(s, (20, 14, 10), (int(ex), int(ey)), 19)               # insignia del objetivo
                 pygame.draw.circle(s, (240, 190, 60), (int(ex), int(ey)), 19, 2)
                 pygame.draw.circle(s, (120, 80, 24), (int(ex), int(ey)), 16, 1)
-                ic = icon_of("kq", 22)
+                ic = icon_of(getattr(self, "arrow_icon", None) or "kq", 22)
                 if ic:
                     s.blit(ic, (int(ex) - ic.get_width() // 2, int(ey) - ic.get_height() // 2))
                 d_ = dist(self.world.player.x, self.world.player.y, *self.arrow_to)

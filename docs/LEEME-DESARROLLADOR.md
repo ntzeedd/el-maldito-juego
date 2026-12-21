@@ -162,7 +162,7 @@ Pegale a Claude la idea ("quiero que Zeed ladre", "más jefes", "nuevo mapa"), �
 - `core.py`: `px_up` (ampliacion entera), `outline_art` (contorno de 1 pixel de arte), `shade`, `water_block` (agua tileable, 4 cuadros) y `draw_water` (deriva animada).
 - `entities.py`: barco nuevo (`boat_art`, `boat_reflection`, `Boat`) en vista lateral de 86x62 pixeles de arte: tracas con franja roja, cubierta 3/4, mastil, botavara, vela mayor y foque con costuras, jarcia, banderin animado, reflejo ondulado y espuma; se mece 1 pixel de arte. `ship_deck_art`: cubierta vista desde arriba para la zona del mar.
 - Permiso de navegacion (`G.sea["permit"]`, `world.boat_unlocked()`):
-  - El barco esta bloqueado (cartel PRIVADO, sin pasarela) hasta completar el cuestionario del Viejo Pesquero (`story.fisher_talk`). Intentar usarlo antes activa la mision "Permiso de navegacion".
+  - (REEMPLAZADO por OJO DE REPUESTO: ver esa sección) El barco esta bloqueado (cartel PRIVADO, sin pasarela) hasta completar el cuestionario del Viejo Pesquero (`story.fisher_talk`). Intentar usarlo antes activa la mision "Permiso de navegacion".
   - Al terminar el cuestionario: permiso + caña + misiones "Maxima Potencia" y "El Ojo de Ciclope" (ahora opcional, con recompensa: Caña del Pesquero + 150 oro). Aparece la pasarela.
   - Nivel 6 pasa a ser recomendacion: el Pesquero pregunta si zarpas igual.
   - Partidas viejas: si ya habias hecho el cuestionario, conservas el permiso.
@@ -397,6 +397,144 @@ reloj), t58 (fuzz de jefes).
   `ElMalditoJuego.exe` (con los mismos argumentos de PyInstaller que `Crear-EXE.bat`), el ZIP portable (sin
   `.bat`) e `installer/ElMalditoJuego.iss` (Inno Setup), y los sube al Release.
 - **Pages:** `.github/workflows/pages.yml` publica la versión web en cada push a `main`.
+
+## Correcciones de la cueva y BaBouss (entrega 6)
+- PUERTA DEL CUARTO (`world.Door`, orient "v"): el problema venía del PIVOTE / proyección, no del flip ni del tile de
+  colisión. La hoja giraba hacia el cuarto y se dibujaba DE FRENTE abierta y DE CANTO cerrada: exactamente al revés que
+  el baño (de frente cerrada, de canto abierta), por eso parecía invertida. Ahora es el baño girado a su pared: cerrada
+  llena el vano y al abrir se acorta hacia la bisagra de la jamba de arriba (`L * cos th`) hasta quedar de canto. La
+  colisión abierta es ese canto en la línea del muro (`open_rect` = `(x0, y0, th, 6)`) y `leaf_line` recorre el muro.
+  Prueba caminando: abrir pasa, cerrar choca, abrir pasa de nuevo.
+- RESPUESTAS LARGAS (`Dialog._choice_layout` / `_chat` / `opt_lines`): ancho de texto máximo `CH_TXT_W` = 300 px,
+  word-wrap con `pwrap`, alto dinámico (`CH_H + (renglones - 1) * CH_LH`) y la tecla centrada en la caja.
+- CUEVA ESCONDIDA: `Village.CAVE` = (1918, 166) en la punta noreste, lejos de la alcaldía; sendero en zigzag
+  `Village.CAVE_PATH` entre árboles nuevos (`Village.CAVE_TREES`). Se quitó el cartel "Cueva" (es un lugar secreto;
+  la misión pone la flecha).
+- ARTE DE LA CUEVA unificado: todo pasa por `cueva._finish` (margen, contorno #121015 de 1 px de arte, `px_up` x PX).
+  Rehechos como arte: antorchas (`torch_art`), cofres (`chest_art`), telarañas (`_web`, hilo + sombra), cuerda
+  (`rope_art`), huesos (`bone_art`), mocos (`moco_art`), charcos (`puddle_art`) y la capa de moco (pixel de PX).
+  ARAÑAS nuevas de perfil 3/4 (`spider_art`, patas arqueadas, 2 cuadros + pose de ataque).
+- BaBOUSS (`babouss_art`): babosa gigante y gorda de un solo sprite (74x48 de arte): joroba con manchas, faldón con
+  flecos, cuernos con ojos, boca con dientes y coronita. Se fue el cuerpo de segmentos (`segs`, `trail`, `blob_art`,
+  `babouss_head`); el choque usa `body_pts()` (cola, centro y cabeza) y la baba sale por la cola.
+- ARENA: `cueva.in_arena` (75 % del óvalo y 90 px por encima del derrumbe) dispara el encuentro; `close_arena` acomoda
+  al héroe adentro (`ARENA_SAFE`) si hiciera falta. Ya no se cierra con el héroe en el pasillo.
+- CONSOLA: `/ir cueva` y `/ir babouss` (`consola.CAVE_STAGES`, fuera de `ORDER`: no cambian los otros tramos).
+  "Tramo desconocido" salía porque la cueva nunca se había agregado a `STAGE_ALIASES`.
+
+## Cueva del bosque, BaBouss, mira y sueño (entregas 4 y 5)
+- HUD DE MEJORAS (`Hud.perk_row`): siempre abajo a la derecha, fuera de la barra inferior; filas de 5 fichas que se
+  apilan HACIA ARRIBA (`perk_top` = borde superior del bloque). Se quitó `PERK_UP_FROM`.
+- PUÑO más chico (`entities.fist_art`: 3x3 de arte = 10 px), proporcional a la mano.
+- PUERTA DEL CUARTO = misma lógica y dibujo que la del baño (tabla superior desde la bisagra + panel frontal que se
+  angosta hacia la bisagra, sin deslizar ni invertirse). Postes de la puerta exterior simétricos (x 323 / 385).
+- SUEÑO estilo Zomboid (`Story.sleep` + `ui.sleep_clock_layer`): oscurece de a poco y un reloj de pared gira rápido
+  hasta las 9:00 ("Día N", Zzz). La primera vez Zeed ya duerme en la cama (`Cabin.update` esconde la mascota del
+  Tirador mientras tanto) y se ubica en la puerta MIENTRAS la pantalla está negra: al despertar ya está maullando
+  ahí. "Son las 9:00 de la mañana." es un cartel centrado arriba (`ui.time_card`), debajo de las barras de jefe.
+- DIÁLOGOS: bordes nítidos de pixel art (`ui.pix_box`, `pix_tail`, `pix_tail_h`: esquinas escalonadas alineadas a
+  PX) y teclas más chicas (10x11 de arte) con margen dentro de la caja.
+- PESCADOR: al recibir el ojo tira el parche al agua (`pescador.throw_patch`) y muestra los dos ojos
+  (`fisher_sprite(eyes2=True)`). "ese parece ser grande. . . " es un globo sobre él (`FishingGame._epic_say`).
+  Opción nueva en `Story.fisher_warning`: "y como piensas que mejore en un pueblo lleno de gnomos sin poderes?" ->
+  explica el sendero detrás de la alcaldía y activa la misión `cueva` (flecha a `Village.CAVE`). Con la botella
+  `zbb` en la mochila, `fisher_talk` llama a `Story.fisher_baba` (escapar de este mundo, misión `baba` hecha).
+- CÍCLOPE: más daño (`ciclope.DMG`) y golpe al piso nuevo (`slam`, radio 92) si te quedás cerca. Al extraer el ojo
+  el héroe se sube a la cabeza (`Player.sort_y` ordena el dibujo delante del cadáver).
+- MIRA (`ui.crosshair_art` / `draw_crosshair`, pestaña "Mira" en Opciones): color, grosor, largo, separación,
+  contorno, punto central y opacidad; se guarda en `opciones.json` (`xh_*`, `Settings.xhair()` / `reset_xhair()`).
+  Oculta el cursor del sistema en juego (`Game.cursor_vis`).
+- CUEVA DEL BOSQUE (`maldito/cueva.py`, zona `"cueva"`, `Game.go_cave` / `leave_cave`): mapa de celdas de 16 px con
+  bordes orgánicos (`grid`, `floor_at`, `extra_block`), pre-dibujado una vez (`cave_map`). Salas: boca (A), nido de
+  arañas (B), gruta del lago (C), foso de serpientes (D), cripta de esqueletos (E), arena de BaBouss (F) y sala
+  circular de la cuerda (G). `CaveMob` (araña salta, murciélago en picada, serpiente con veneno que frena,
+  esqueleto con espada + `BoneShot`). 6 `LootChest` (persisten en `G.flags["cave_chests"]`). En el pueblo: sendero
+  `Village.CAVE_PATH` (se agrega DESPUÉS de plantar los árboles para no cambiar el resto del mapa) y la boca
+  `cave_mouth_art` en `Village.CAVE`.
+- BaBOUSS (`cueva.BaBouss`, 1500 HP, `bossbar`): cuerpo de segmentos que siguen la cabeza (culebra), deja
+  `SlimePuddle` (frenan y se borran), escupe `MocoShot` en arco (el del medio cae donde estás) y embiste. Se ríe
+  cuando estás pegado. Encuentro `boss_intro` con las 3 frases exactas y la arena se cierra; `boss_death`: botella
+  `zbb` + 1 épico de la clase, misión `cueva` hecha / `baba` activa, se abre la roca de la salida.
+- MOCO PEGAJOSO: `cueva.stick` pone `Player.goo`; `goo_tick` (desde `Cave.update`) lo deja clavado y cada ESPACIO es
+  un saltito más alto (`Player.lift`, dibujado en `Player.draw`) hasta soltarse (máx 7 s). Capa verde en pantalla con
+  el gancho nuevo `World.draw_overlay` (lo llama `Game.draw_overlays` si la zona lo tiene).
+- CUERDA (`cueva.climb_rope`): trepa, fundido y aparecés al pie del pozo (`Village.WELL_OUT`).
+- Ítem nuevo en `assets/items.json`: `zbb` "Botella con baba venenosa" (tipo q, ícono poción verde en
+  `icons.DIBUJOS`). Misiones nuevas en `ui.QUEST_INFO`: `cueva`, `baba`.
+- Pruebas: `herramientas/prueba_cueva_y_babouss.py` (nueva); `prueba_ojo_de_repuesto.py` ahora acepta el globo del
+  pescador y el golpe al piso del Cíclope.
+
+## Puños sin arma y ajuste de puertas (sobre la entrega de la cabaña)
+- A PUÑOS (`data.FIST`, `State.unarmed` / `kind() == "fist"`): con el hueco de arma vacío cualquier clase pega
+  trompadas: daño físico = 60 % del base de la clase, alcance 46 px, arco 1.5 rad, 0.36 s por golpe; no gasta maná
+  ni flechas. El rig ya no dibuja el arma del PNG de la clase (`gear.gear_key` marca `data.FISTS` y `hero_rig` deja
+  `wpn = None`); el puño (`entities.fist_art` / `draw_fist`) se dibuja en la mano, en partida y en el retrato del
+  inventario, con piña animada (`Player.jab`). Reequipar un arma vuelve todo a la normalidad.
+- Puertas: la exterior quedó a ras de su vano (jambas en x 327 y 385, pie de la hoja sobre el umbral). La del cuarto
+  GIRA sobre la bisagra de la jamba de arriba (`Door.leaf_line`): se dibuja por columnas de arte que apoyan sobre el
+  segmento bisagra -> punta libre (antes se angostaba como corrediza y se cerraba hacia el lado opuesto).
+- Pruebas: secciones [8] y [9] de `herramientas/prueba_cabana_y_equipo.py` (119 chequeos en total).
+
+## Cabaña, puertas, equipo inicial, herrero, chatboxes y Cíclope nuevo (sobre OJO DE REPUESTO)
+- Puertas (`world.Door`): las 3 puertas de la cabaña (cuarto, baño y entrada) son INTERACTUABLES (E: abrir / cerrar)
+  con el MISMO vano de 50 px entre jambas (`door_post`) y la misma hoja de tableros (`panel_door_art` 25 x 30 de arte;
+  la de entrada en azul `BLUE_DOOR`, 22 de alto para no tapar la habitación). Muro horizontal: la hoja se ve de frente
+  y al girar se angosta hasta quedar de canto (`door_edge_art`). Tabique vertical (cuarto): cerrada se ve desde arriba
+  (`door_top_art`, roble: se distingue del muro), abierta queda de frente contra la jamba. Colisión sincronizada: el
+  vano es sólido al EMPEZAR a cerrar y se libera al TERMINAR de abrir; abierta solo bloquea la tabla junto a la
+  bisagra; no cierra si alguien está en el vano. La de entrada es la salida ("E: Salir": abre y viaja).
+  Se borraron `entry_door_inside`, `bedroom_door_art` y `Cabin.draw_entry`. Vanos nuevos: cuarto y 296..346, entrada
+  x 335..385 (los muros de `Cabin.WALLS` y `draw_ground` siguen esas medidas).
+- Spawn: `Cabin.SPAWN = (360, 372)` (entrar, consola y `Game.set_zone`), lejos de la hoja; Zeed espera a las 9:00 en
+  `Cabin.ZEED_DOOR` (al costado de la puerta). Dormido fuera de casa (medianoche) se despierta en la cabaña, al pie de
+  la cama (`Cabin.BEDSIDE[1]`).
+- Despertar (`story.sleep`): el primer día TODAS las clases (Tirador incluido) tienen la misma escena de las 9:00:
+  Zeed va a la puerta y maúlla cada 2.5 s (`Game.zeed_cry`); para el Tirador es SU Zeed (mascota con `scripted`), sin
+  duplicado, y su burbuja la dibuja `Cabin.draw_front`.
+- Equipo inicial (`data.START_KIT`, `State.start_kit`): arma básica de la clase + Túnica de cuero EQUIPADAS desde el
+  primer segundo. `State.equip`: si el hueco está ocupado, primero saca lo que había a la mochila (con aviso en
+  `G.equip_msg`, que `InventoryUI._equip` muestra); si la mochila (`data.BAG_CELLS` = 36) está llena, no cambia nada y
+  avisa. Equipar la caña sobre un arma recuerda esa arma (`flags["rod_prev_w"]`).
+- Herrero: el golpe sordo (`sfx("hit")`, que sonaba a pasos) se reemplazó por `core.anvil_hit(dist)`: martillazo de
+  acero sobre el yunque (parciales inarmónicos, 4 variantes de tono), atenuado por distancia (`ANVIL_RANGE`), con
+  cadencia irregular (`smith.hammer_rate`) y sincronizado con el dibujo del martillo (`smith.hammer_ph`).
+- Diálogos (`ui`): `balanced_wrap` (renglones parejos, sin palabras huérfanas), `Dialogue.paginate` deja entera una
+  oración de hasta `PAGE_ONE` letras y corta las larguísimas en páginas parejas (`_even_split`); el globo es al menos
+  tan ancho como la etiqueta del nombre y esquiva el panel de recursos del HUD (`dlg.hud_ph`). Respuestas en la letra
+  de pixel con TECLAS físicas (`keycap_art`: reposo, hover y presionada).
+- Cíclope (`ciclope.py`): arte de bloques (3 tonos por material, contorno #121015, sin elipses ni degradados) y
+  cadáver propio acostado (`corpse_art`, con el ojo estirándose: `pull`). La caída son 3 cuadros de pixel (sin rotar
+  el sprite). `pescador.extract_eye` es una animación de ~2 s: se acerca, 2 tajos, 3 tirones y el ojo vuela a la
+  mano (`_EyeFly`); recién al final se suma el ojo, el logro OJO AJENO y la flecha.
+- Pruebas: `herramientas/prueba_cabana_y_equipo.py` (72 chequeos) y `prueba_ojo_de_repuesto.py` (68).
+
+## OJO DE REPUESTO — Viejo Pescador rehecho de cero, pesca épica, Cíclope y logro OJO AJENO
+Reemplaza al cuestionario del Viejo Pesquero (v1.0.4) y a su encargo opcional "El Ojo de Cíclope": se borraron
+`data.QUIZ`, las misiones `pesquero` y `ojo` y el ojo que salía al azar pescando.
+- `pescador.py` (nuevo): estado de la misión (`QID = "ojo_repuesto"`), textos exactos (`HOWTO`, `BIG_LINE`), sprite
+  HUMANO del viejo (`fisher_sprite`, 18x28 de arte: sombrero de lluvia, parche, barba, impermeable, pipa), conteo de
+  picadas, `spawn_scene` (entrada del Cíclope), `extract_eye` (E sobre el cadáver) y `tick` (cadáver persistente +
+  flecha guía; lo llama `Game.update` cada cuadro).
+- `story.fisher_talk` / `fisher_deliver` / `fish` / `boat_use`: diálogo nuevo con el nombre del personaje
+  ("Que tal <nombre>"), opciones "no, nada" / "porque eres el unico humano aqui?", caña sin duplicados,
+  recordatorios, entrega con la historia del viejo (náufrago rescatado por los gnomos; el cíclope le sacó el ojo).
+  Recompensa: Caña del Abismo (o +200 oro extra si ya la tenías), 200 oro y el PERMISO DEL BARCO (antes lo daba el
+  cuestionario; partidas que ya lo tenían lo conservan).
+- Caña en el HUECO DE ARMAS: `data.is_rod`, `data.slot_of(caña) == "w"`; `G.rod()` = caña equipada; `G.has_rod()`,
+  `G.equip_rod()`, `G.rearm()` (al salir el Cíclope se guarda la caña y vuelve el arma anterior,
+  `flags["rod_prev_w"]`). Con la caña equipada no se ataca y el héroe la lleva en la mano.
+- `ui.FishingGame(rod, epic=True)`: 3a picada; frase del viejo letra por letra, tirones avisados ("¡TIRÓN!"),
+  sacudón, gotas de agua y sonido de carrete (`core.SFX`: `splash`, `roar`, `reel`).
+- `ciclope.py` (nuevo): `Cyclops` (124 px; vida = `Boss.MAX_HP * HP_RATIO` leída en vivo -> siempre la mitad de
+  El Maldito Jefe), embestida / peces / chorro de agua (mojado = lento, `Player.wet_t`) / grito (empuje +
+  `Player.stun_t`), fase 2 bajo 50 %. `on_death`: 320 XP, oro, `roll_loot` (1 equipable SIN legendarios) y `Corpse`.
+- `logros.py` (nuevo): logros persistentes en `logros.json` (sobreviven a la muerte permanente) + `G.flags["logros"]`.
+  Primer logro: `ojo_ajeno` = OJO AJENO. Placa con `Game.award`.
+- Flecha guía: `Game.arrow_to` + `Game.arrow_icon` (insignia; antes fija en la llave).
+- Claves de guardado nuevas: `quests["ojo_repuesto"]`, `flags["ojo_picadas"]`, `flags["ojo_cadaver"]`,
+  `flags["ciclope_muerto"]`, `flags["logros"]`, `flags["rod_prev_w"]`. Migración en `State.load`.
+- Consola F1: `/ir ciclope` deja la misión lista en la punta del muelle (caña equipada, 2 picadas).
+- Prueba: `herramientas/prueba_ojo_de_repuesto.py` (headless, APPDATA temporal; 68 chequeos).
 
 ## Pedido de 3 puntos: vida de Tentass = El Maldito, unión barco/agua y cierre con E / Esc
 1. `entities.Boss.MAX_HP = 3200.0` es la vida de El Maldito; `leviatan.SeaMonster` la lee directamente

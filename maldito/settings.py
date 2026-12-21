@@ -57,6 +57,12 @@ def key_label(code):
     return chr(code).upper() if 32 <= code < 127 else "Tecla %d" % code
 
 
+# MIRA (crosshair) de partida: pixel art estilo Streets of Rogue, personalizable como en Valorant.
+XH_COLORS = (("Blanco", (255, 255, 255)), ("Verde", (0, 255, 0)), ("Lima", (173, 255, 47)), ("Limón", (223, 255, 0)),
+             ("Amarillo", (255, 255, 0)), ("Cian", (0, 255, 255)), ("Rosa", (255, 0, 255)), ("Rojo", (255, 60, 60)))
+XH_DEFAULT = dict(xh_on=True, xh_col=0, xh_thick=2, xh_len=6, xh_gap=4, xh_outline=True, xh_dot=True, xh_alpha=1.0)
+XH_LIMITS = dict(xh_thick=(1, 4), xh_len=(0, 12), xh_gap=(0, 12))
+
 VIEW_CHUNKS = (2, 3, 4, 6)
 VIEW_LABELS = ("Corta (2)", "Media (3)", "Larga (4)", "Máxima (6)")
 
@@ -73,6 +79,8 @@ class Settings:
         self.show_fps = False
         self.lighting = True                                   # oscuridad + luz dinamica alrededor del heroe
         self.view = 1                                          # indice en VIEW_CHUNKS (distancia de vision del continente)
+        for k_, v_ in XH_DEFAULT.items():                      # mira: color, grosor, largo, apertura, contorno, punto, opacidad
+            setattr(self, k_, v_)
         self.path = os.path.join(save_dir(), "opciones.json")
 
     # ---- persistencia
@@ -92,13 +100,32 @@ class Settings:
         self.lighting = bool(d.get("lighting", True))
         self.scale_mode = _i(d.get("scale_mode"), self.scale_mode, len(SCALE_MODES))
         self.view = _i(d.get("view"), self.view, len(VIEW_CHUNKS))
+        self.xh_on = bool(d.get("xh_on", self.xh_on))
+        self.xh_outline = bool(d.get("xh_outline", self.xh_outline))
+        self.xh_dot = bool(d.get("xh_dot", self.xh_dot))
+        self.xh_col = _i(d.get("xh_col"), self.xh_col, len(XH_COLORS))
+        for k_, (lo, hi) in XH_LIMITS.items():
+            v_ = d.get(k_)
+            if isinstance(v_, int) and lo <= v_ <= hi:
+                setattr(self, k_, v_)
+        self.xh_alpha = max(0.1, _f(d.get("xh_alpha"), self.xh_alpha))
         return self
+
+    def xhair(self):
+        """Configuracion actual de la mira (tupla: sirve de clave de cache del dibujo)."""
+        return (XH_COLORS[self.xh_col][1], self.xh_thick, self.xh_len, self.xh_gap, self.xh_outline, self.xh_dot,
+                round(self.xh_alpha, 2))
+
+    def reset_xhair(self):
+        for k_, v_ in XH_DEFAULT.items():
+            setattr(self, k_, v_)
 
     def save(self):
         try:
             with open(self.path, "w", encoding="utf-8") as f:
                 json.dump(dict(binds=self.binds, master=self.master, music=self.music, sfx=self.sfx, quality=self.quality,
-                               res=self.res, fps=self.fps, fullscreen=self.fullscreen, show_fps=self.show_fps, scale_mode=self.scale_mode, lighting=self.lighting, view=self.view), f, indent=1)
+                               res=self.res, fps=self.fps, fullscreen=self.fullscreen, show_fps=self.show_fps, scale_mode=self.scale_mode, lighting=self.lighting, view=self.view,
+                               **{k_: getattr(self, k_) for k_ in XH_DEFAULT}), f, indent=1)
         except OSError:
             pass
         web_persist(self.path)                       # solo en la version web (localStorage)

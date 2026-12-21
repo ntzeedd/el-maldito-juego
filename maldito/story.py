@@ -1,4 +1,4 @@
-"""Historia y guiones (corrutinas): jefe, muerte del jefe, llave y Paco, portal, aldea, feria, pescador, barco, Tentass (calamar gigante)."""
+"""Historia y guiones (corrutinas): jefe, muerte del jefe, llave y Paco, portal, aldea, feria, Viejo Pescador (OJO DE REPUESTO), barco, Tentass (calamar gigante)."""
 import math, random
 import pygame
 from .core import *
@@ -661,14 +661,68 @@ class Story:
             w0.bed_anim = None
             w0.sleeper = fr
             yield Wait(0.9)
-        yield Fade(1)
+        # SUEÑO estilo Project Zomboid: la pantalla se oscurece de a poco, aparece un reloj de pared y sus agujas giran
+        # rapido hasta las 9:00 (ui.sleep_clock_layer, dibujado sobre el negro del fundido).
+        h0 = G.hour
+        day0 = G.day
+        fx = g.sleep_fx = dict(h=h0, a=0.0, day=day0)
+
+        def _dark(k):
+            g.fade = g.fade_target = k ** 1.7                     # oscurecimiento PROGRESIVO (lento al principio)
+            fx["a"] = max(0.0, (k - 0.55) / 0.45)
+
+        yield Tween(1.8, _dark)
+        g.fade = g.fade_target = 1.0
         if G.hour >= 6.0:                                        # despues de medianoche el dia ya cambio en el reloj
             G.day += 1
+        span = (9.0 - h0) % 24.0 or 24.0
+
+        def _spin(k):
+            k_ = k * k * (3 - 2 * k)
+            fx["h"] = (h0 + span * k_) % 24.0
+            fx["day"] = G.day if (h0 + span * k_) >= 24.0 or h0 < 6.0 else day0
+
+        yield Tween(2.6, _spin)
+        fx["h"], fx["day"] = 9.0, G.day
         G.hour = 9.0
         G.buffs = dict(str=0.0, res=0.0, reg=0.0)
         g.world.player.hp = G.max_hp()                          # dormir cura
-        yield Wait(0.4)
+        if not isinstance(g.world, Cabin):
+            # dormido FUERA de casa (el cansancio de medianoche): se despierta en la cabaña, al pie de la cama, lejos
+            # de la puerta de entrada (nunca tapado por la hoja ni dentro del vano)
+            g.set_zone("cabana", spawn=Cabin.BEDSIDE[1])
+            g.world.player.hp = G.max_hp()
         first = not G.flags.get("feria")
+        z = None
+        if first:
+            # 9:00 EN PUNTO, para TODAS las clases (el Tirador incluido): con la pantalla TODAVIA en negro Zeed ya
+            # esta en la PUERTA (nunca se lo ve en la cama al despertar) y llora: un maullido, 2.5 s, otro mas
+            # molesto... (Game.zeed_cry) hasta que el heroe sale. Espera AL LADO de la puerta (Cabin.ZEED_DOOR).
+            G.flags["feria"] = True
+            w = g.world
+            zx, zy = getattr(w, "ZEED_DOOR", (338, 402))
+            if G.cls == "tirador":                               # su compañero (dormia en la cama): ESE va a la puerta
+                z = next((pt for pt in w.pets if getattr(pt, "pid", "") == "zeed"), None)
+                if z is not None:
+                    z.scripted = True                            # lo mueve el guion (sin IA de seguir) hasta salir
+                    z.visible = True
+                    z.bed_nap = False
+                    z.x, z.y = zx, zy
+                    z.flip = True
+            if z is None:
+                z = w.add(Npc(zx, zy, "sprites/mascotas/zeed.png", 34, "", None, 0))
+                z.panic = 0.0
+                z.draw_fn = lambda s_, x, y, w_=w: (w_.zeed_bubble(s_, x, y))
+            w.zeed_cry = z
+            w.zeed_t = 0.0                                       # el primer maullido sale ya
+            w.zeed_n = 0
+        yield Wait(0.3)
+
+        def _clk_out(k):
+            fx["a"] = 1.0 - k
+
+        yield Tween(0.35, _clk_out)
+        g.sleep_fx = None
         yield Fade(0)
         if in_bed:                                               # se DESPIERTA en la cama y se levanta al costado
             yield Wait(0.35)
@@ -680,43 +734,26 @@ class Story:
             p0.x, p0.y = spot
             p0.alpha_hide = False
             p0.locked = False
-        if first and G.cls == "tirador":
-            # TIRADOR: Zeed ya duerme a su lado (es su compañero): NO aparece otro Zeed llorando en la puerta
-            G.flags["feria"] = True
-            yield Say("", "Son las 9:00 de la mañana.")
-            z = next((pt for pt in g.world.pets if getattr(pt, "pid", "") == "zeed"), None)
-            if z is not None:
-                z.emote = ("!", 1.2)
-                sfx("meow")
-            yield Say(G.name, "Arriba, Zeed. Hoy abre la feria: vamos juntos.", at=g.world.player)
-            G.pets["zeed"] = True
-            G.pets["paco"] = True
-            self.quest("aldea", "hecha")
-        elif first:
-            G.flags["feria"] = True
-            yield Say("", "Son las 9:00 de la mañana.")
-            # 9:00: Zeed aparece en la PUERTA y llora: un maullido, 2.5 s exactos, otro maullido molesto... y asi
-            # sin parar (Game.zeed_cry) hasta que el heroe salga de la cabaña. El heroe reacciona y mira la puerta.
+        if first:
+            G.hour = 9.0
+            g.time_card = ["Son las 9:00 de la mañana.", 3.0]    # cartel arriba al centro (ui.time_card)
             w = g.world
             p = w.player
             p.locked = True
-            dx_, dy_ = getattr(w, "DOOR_IN", (360, 420))
-            z = w.add(Npc(dx_, dy_, "sprites/mascotas/zeed.png", 34, "", None, 0))
-            z.panic = 0.0
-            w.zeed_cry = z
-            w.zeed_t = 0.0                                       # el primer maullido sale ya
-            w.zeed_n = 0
-            z.draw_fn = lambda s, x, y, w_=w: (w_.zeed_bubble(s, x, y))
             # SIN burbuja de chat de Zeed (no frena ni pide E): solo sus maullidos (Game.zeed_cry + Cabin.zeed_bubble)
             yield Wait(1.6)
             yield Say(G.name, "¿Qué es ese ruido tan temprano?", at=p)
             nx, ny = norm(z.x - p.x, z.y - p.y)
             p.face = (nx, ny)                                    # mira hacia la puerta
             p.auto_to = (p.x + nx * 30, p.y + ny * 30, 80)
-            yield Until(lambda: getattr(p, "auto_to", None) is None)
+            yield Until(lambda: getattr(p, "auto_to", None) is None, timeout=1.5)
+            p.auto_to = None
             p.face = (nx, ny)
             yield Wait(0.4)
-            yield Say(G.name, "¡Ah, es Zeed, quiere salir!", at=p)
+            if G.cls == "tirador":
+                yield Say(G.name, "Ya va, Zeed. Hoy abre la feria: vamos juntos.", at=p)
+            else:
+                yield Say(G.name, "¡Ah, es Zeed, quiere salir!", at=p)
             p.locked = False
             G.pets["zeed"] = True
             G.pets["paco"] = True
@@ -758,94 +795,183 @@ class Story:
         head = lst[(i // 2) % len(lst)]
         return head, fake, [n for n in D.NEWS_REAL + D.NEWS_FAKE if n != head][:5]
 
-    # =====================================================================  PESCADOR / BARCO
+    # =====================================================================  VIEJO PESCADOR / OJO DE REPUESTO / BARCO
+    # El Viejo Pescador es el UNICO humano del pueblo gnomo. Toda la mision OJO DE REPUESTO (estado, picadas,
+    # Cíclope, cadaver, logro y flecha) esta documentada en pescador.py; el Cíclope en ciclope.py.
     FISHER_LEVEL = 6                                             # nivel que el pescador considera "con fuerzas"
 
     def fisher_warning(self, WHO):
-        """El viejo pescador advierte que el heroe NO tiene las fuerzas ni los poderes suficientes, el heroe lo
-        desafia y el viejo responde con su historia (perdio un ojo y empezo a tener visiones).
-        SOLO se dice al querer ZARPAR (boat_use): nunca en el cuestionario ni al charlar con el."""
-        yield Say(WHO, "Pará, mijo. No tenés las fuerzas ni los poderes suficientes para lo que espera allá afuera.")
-        yield Say(G.name, "¿Y tú qué sabes, maldito viejo?")
-        yield Say(WHO, "Al perder mi ojo comencé a tener visiones... cosas que nadie puede ver. Ten cuidado, mijo.")
+        """El viejo advierte que el heroe NO tiene las fuerzas ni los poderes suficientes, el heroe lo desafia y el
+        viejo responde con su historia (perdio un ojo y empezo a tener visiones). SOLO al querer ZARPAR (boat_use)."""
+        i = yield Ask(WHO, "Pará, mijo. No tenés las fuerzas ni los poderes suficientes para lo que espera allá afuera.",
+                      ["¿Y tú qué sabes, maldito viejo?", "y como piensas que mejore en un pueblo lleno de gnomos sin poderes?"])
+        if i == 1:                                               # la ruta a la CUEVA DEL BOSQUE (primera mazmorra)
+            yield Say(WHO, "Je. ¿Sin poderes, decís? Escuchá bien, mijo.")
+            yield Say(WHO, "Detrás de la casa de la alcaldía, siguiendo hacia el bosque, hay un camino que lleva a una cueva.")
+            yield Say(WHO, "Arañas, murciélagos, serpientes, esqueletos... y algo peor allá al fondo. Ahí vas a levelear.")
+            if G.quests.get("cueva") is None:
+                self.quest("cueva")
+            if self.g.zone_name == "aldea":
+                from .world import Village
+                self.g.arrow_to = Village.CAVE
+                self.g.arrow_icon = "x3"
+            G.save()
+            return
+        if G.sea.get("eye"):
+            yield Say(WHO, "Desde que perdí mi ojo tengo visiones... y con este ojo de cíclope las veo más claras. Ten cuidado.")
+        else:
+            yield Say(WHO, "Al perder mi ojo comencé a tener visiones... cosas que nadie puede ver. Ten cuidado, mijo.")
 
     def fisher_talk(self):
-        """El barco SOLO se habilita completando el cuestionario del Viejo Pesquero (permiso de navegacion).
-        El Ojo de Ciclope queda como encargo opcional con recompensa."""
+        """Charla con el Viejo Pescador (reescrita de cero para OJO DE REPUESTO; ya no hay cuestionario):
+          - sin mision: saludo con el NOMBRE del personaje + 2 opciones ("no, nada" / "porque eres el unico humano aqui?");
+          - mision en curso sin el ojo: recordatorio breve (o la caña de repuesto si la perdiste);
+          - con el Ojo de Cíclope: entrega de OJO DE REPUESTO, su respuesta (lore del pueblo gnomo) y la recompensa;
+          - mision cumplida: charla corta."""
+        from . import pescador as PZ
         g = self.g
-        WHO = "Viejo Pesquero"
-        s = G.sea
-        if not s.get("permit"):
-            if not s["met"]:
-                yield Say(WHO, "¡Jejeje! Un forastero... ¿Ese barco? Es MÍO, mijo. Nadie lo toca sin mi permiso.")
-                yield Say(WHO, "Si querés navegar, primero pasá mi cuestionario. Sin respuestas no hay timón.")
-                s["met"] = True
+        WHO = PZ.WHO
+        if G.count("zbb") > 0:                                   # la BABA VENENOSA de BaBouss
+            yield from self.fisher_baba(WHO)
+            return
+        if PZ.done():
+            if G.sea.get("permit") or G.sea.get("boat"):
+                yield Say(WHO, "Con este ojo veo el mar entero, extranjero. El barco es tuyo cuando quieras.")
             else:
-                yield Say(WHO, "¿Volviste por el cuestionario? Esta vez contestá todo, mijo.")
-            i = yield Ask(WHO, "¿Empezamos el cuestionario?", ["Sí, dale", "Ahora no"])
-            if i != 0:
-                yield Say(WHO, "Jejeje, el barco no se va a ningún lado. Vos tampoco.")
+                yield Say(WHO, "Gracias otra vez por el ojo, extranjero.")
+            return
+        if PZ.active():
+            if PZ.has_eye():
+                yield from self.fisher_deliver(WHO)
                 return
-            for q, opts, reps in D.QUIZ:
-                i = yield Ask(WHO, q, opts)
-                yield Say(WHO, reps[i])
-            yield Say(WHO, "Los acertijos eran imposibles, jejeje. Pero aguantaste hasta el final: eso es de marinero.")
-            s["permit"] = True
-            self.quest("pesquero", "hecha")
-            yield Say(WHO, "Te doy PERMISO DE NAVEGACIÓN, mijo. Subí al barco desde la punta del muelle.")
-            yield Say(WHO, "Y llevate esta caña. Si algún día pescás un ojo de Cíclope, traémelo: es para el caldo.")
-            G.give("zr1")
-            g.notify("Caña de madera (regalo)", "zr1")
-            g.notify("Permiso de navegación", "h2")
-            self.quest("barco")
-            self.quest("ojo")
-            sfx("win")
-            G.save()
-            if self._lucky_dock_ready():                         # #8: con Lucky siguiendote, el viejo te acompaña
-                yield from self.lucky_dock(with_quiz=True)
+            if not G.has_rod():                                  # la vendiste o la perdiste: otra (sin duplicar)
+                G.give("zr1")
+                g.notify("+ " + D.item_name("zr1"), "zr1")
+                yield Say(WHO, "¿Y la caña? Tomá otra, extranjero. Y no la pierdas.")
+                yield Say(WHO, PZ.HOWTO)
+                return
+            if G.flags.get("ojo_cadaver"):
+                yield Say(WHO, "¿Lo venciste? Entonces sacale el ojo, extranjero: acercate al cuerpo y apretá E.")
+            elif PZ.cyclops_alive(g.world):
+                yield Say(WHO, "¡¿Qué hacés acá?! ¡El cíclope te está buscando!")
+            elif not G.rod():
+                yield Say(WHO, "Te estoy esperando con ese ojo de cíclope, extranjero.")
+                yield Say(WHO, PZ.HOWTO)
+            else:
+                yield Say(WHO, "Tráeme un ojo de cíclope. Tirá el señuelo al agua y tené paciencia: lo grande pica al final.")
             return
-        if G.count("zey") > 0 and not s["eye"]:
-            G.take("zey")
-            s["eye"] = True
-            yield Say(WHO, "¡¡UN OJO DE CÍCLOPE!! Mirá qué lindo, todavía te mira. Ya me imagino el caldo.")
-            yield Say(WHO, "Tomá, mijo: mi caña buena y unas monedas. Trato es trato.")
-            G.give("zr3")
-            G.gold += 150
-            g.notify("Caña del Pesquero + 150 oro", "zr3")
-            self.quest("ojo", "hecha")
-            G.save()
-            return
-        if not s["eye"]:
-            yield Say(WHO, "El barco ya tiene tu permiso, mijo. Y si pescás un ojo de Cíclope, ya sabés dónde estoy.")
+        # ---- primera charla (o volviste despues de decirle "no, nada")
+        yield Say(WHO, "Que tal %s" % G.name)
+        i = yield Ask(WHO, "Que quieres de un viejo como yo", ["no, nada", "porque eres el unico humano aqui?"])
+        if i != 1:
+            return                                              # "no, nada": fin de la charla, sin mision
+        yield Say(WHO, "nada es gratis en esta vida extranjero")
+        yield Say(WHO, "si quieres una respuesta deberas traerme un ojo de ciclope")
+        G.sea["met"] = True
+        G.flags["ojo_picadas"] = 0
+        self.quest(PZ.QID)
+        if G.has_rod():                                         # duplicados: si ya tenes una caña, no te da otra
+            yield Say(WHO, "Ya tenés una caña, así que usá esa.")
         else:
-            yield Say(WHO, "El caldo salió buenísimo. ¡Cuidado con lo desconocido allá afuera!")
+            G.give("zr1")                                       # el inventario no tiene tope: siempre entra
+            g.notify("+ " + D.item_name("zr1"), "zr1")
+            sfx("coin")
+        yield Say(WHO, PZ.HOWTO)
+        G.save()
+
+    def fisher_baba(self, WHO):
+        """Entrega de la botella con BABA VENENOSA (BaBouss): el viejo explica que con eso pueden ESCAPAR de este
+        mundo y volver los dos a su hogar. Cierra la mision "baba"."""
+        g = self.g
+        G.take("zbb")
+        yield Say(WHO, "¿Eso es... baba de BaBouss? ¿Bajaste a la cueva y saliste vivo, mijo?")
+        yield Say(WHO, "Hace cuarenta años que junto valor para buscar esto. Con esta baba venenosa se puede abrir el pasaje.")
+        yield Say(WHO, "Es la única forma de escapar de este mundo de gnomos. Ni tú ni yo somos de aquí, extranjero.")
+        yield Say(WHO, "Dame tiempo para prepararla... y los dos vamos a volver a nuestro hogar.")
+        self.quest("baba", "hecha")
+        G.flags["baba_entregada"] = True
+        g.arrow_to = None
+        G.save()
+
+    def fisher_deliver(self, WHO):
+        """Entrega del Ojo de Cíclope: cierra OJO DE REPUESTO, el viejo se pone el ojo y cuenta por que es el unico
+        humano del pueblo gnomo. Recompensa: permiso del barco (si no lo tenias), la Caña del Abismo (u oro si ya
+        la tenias) y 200 de oro."""
+        from . import pescador as PZ
+        g = self.g
+        G.take("zey")
+        G.sea["eye"] = True
+        fi = getattr(g.world, "fisher", None)
+        if fi is not None:
+            fi.patch_on = True                                   # el parche sigue puesto hasta que lo revolea
+        yield Say(WHO, "¡Un ojo de cíclope! Y todavía mira... justo de mi medida.")
+        if fi is not None:
+            yield from PZ.throw_patch(g, fi)                     # se arranca el parche y lo tira al agua
+        sfx("hit")
+        yield Say("", "El viejo tira el parche al agua y se encaja el ojo en la cuenca vacía. Parpadea dos veces.")
+        yield Say(WHO, "Ahhh... ahora sí. Escuchá bien, extranjero, que no lo voy a repetir.")
+        yield Say(WHO, "Hace cuarenta inviernos un cíclope hundió mi barco frente a esta costa. Me arrancó el ojo y se tragó a mi tripulación.")
+        yield Say(WHO, "Los gnomos me sacaron del agua medio muerto. Me curaron, me dieron de comer y me dejaron quedarme.")
+        yield Say(WHO, "Por eso soy el único humano aquí: el resto de los míos nunca salió del mar.")
+        yield Say(WHO, "Y ahora un forastero me trae el ojo de uno de esos bichos. Nada es gratis... pero esto, esto lo pago.")
+        self.quest(PZ.QID, "hecha")
+        G.flags.pop("ojo_picadas", None)
+        gift = "zr3" if not G.has("zr3") else None
+        if gift:
+            G.give(gift)
+            g.notify("+ " + D.item_name(gift), gift)
+        G.gold += 200 if gift else 400
+        g.notify("+%d oro" % (200 if gift else 400))
+        if not (G.sea.get("permit") or G.sea.get("boat")):
+            G.sea["permit"] = True
+            g.notify("Permiso de navegación", "h2")
+            yield Say(WHO, "Llevate mi caña buena, unas monedas... y mi barco. Te espera en la punta del muelle.")
+            self.quest("barco")
+        else:
+            yield Say(WHO, "Llevate mi caña buena y unas monedas. Trato es trato.")
+        sfx("win")
+        g.arrow_to = None
+        G.save()
+        if self._lucky_dock_ready():                             # #8: con Lucky siguiendote, el viejo te acompaña
+            yield from self.lucky_dock(escort=True)
 
     def fish(self):
-        """PESCA: con una caña en la mochila (la mejor que tengas). Ya no hay ranura Herramienta: el heroe GUARDA el
-        arma y saca la caña (nunca sostiene las dos), lanza y juega el minijuego de tension (ui.FishingGame):
-        esperar el pique, clavar a tiempo y recoger sin que se corte la tanza. Al terminar vuelve a sacar el arma."""
+        """PESCA: hay que tener la CAÑA EQUIPADA en el hueco de armas (G.rod) y estar al lado del agua. El heroe lanza
+        el señuelo y juega el minijuego de tension (ui.FishingGame). Durante OJO DE REPUESTO se cuentan las
+        picadas: la 1a y 2a son normales; en la 3a el viejo grita "ese parece ser grande. . . ", el minijuego pasa a
+        modo EPICO y, si lo sacas, emerge el CÍCLOPE (pescador.spawn_scene) en vez de un pez."""
         from .ui import FishingGame
+        from . import pescador as PZ
         g = self.g
         rod = G.rod()
         if rod is None:
-            yield Say("", "Necesitás una caña de pescar.")
+            if G.has_rod():
+                yield Say("", "Equipate la caña en el hueco de armas (inventario) para pescar.")
+            else:
+                yield Say("", "Necesitás una caña de pescar.")
             return
+        if PZ.cyclops_alive(g.world):
+            yield Say("", "¡No es momento de pescar! ¡El cíclope!")
+            return
+        epic = PZ.epic_next(g)
         p = g.world.player
-        p.fishing_rod = rod                                       # el arma se guarda: en la mano solo la caña
-        game = FishingGame(rod)
+        p.fishing_rod = rod
+        game = FishingGame(rod, epic=epic)
         g.ui = game
         yield Wait(0.05)
         yield Until(lambda: g.ui is None)
         p.fishing_rod = None
+        if epic:
+            if not game.caught:
+                yield Say("", game.fail_msg or "Se soltó...")
+                yield Say(PZ.WHO, "¡Eso era enorme! Volvé a tirar, extranjero: todavía anda ahí abajo.")
+                return
+            yield from PZ.spawn_scene(g, game.target)
+            return
+        if game.bit:
+            PZ.add_picada()                                     # 1a y 2a picada de la mision (si esta activa)
         if not game.caught:
             yield Say("", game.fail_msg or "Se escapó...")
-            return
-        bonus = {"zr1": 0, "zr2": 1, "zr3": 2}[rod]
-        if G.sea["met"] and not G.sea["eye"] and G.count("zey") == 0 and random.random() < 0.10 + 0.03 * bonus:
-            G.give("zey")
-            g.notify("¡Ojo de Cíclope!", "zey")
-            sfx("win")
-            yield Say("", "¡Pescaste... un OJO DE CÍCLOPE! Todavía te mira.")
             return
         it = D.weighted(D.FISH if random.random() < 0.8 else D.TREASURE)
         G.give(it)
@@ -854,15 +980,18 @@ class Story:
         yield Say("", "Pescaste: %s." % D.item_name(it))
 
     def boat_use(self):
+        from . import pescador as PZ
         g = self.g
-        WHO = "Viejo Pesquero"
+        WHO = PZ.WHO
         if not (G.sea.get("permit") or G.sea.get("boat")):
-            yield Say("", "El barco está amarrado con un nudo de marinero y un cartel: \"PRIVADO - Viejo Pesquero\".")
-            yield Say("", "Para usarlo tenés que hablar con el Viejo Pesquero y superar su cuestionario.")
-            self.quest("pesquero")
+            yield Say("", "El barco está amarrado con un nudo de marinero y un cartel: \"PRIVADO - Viejo Pescador\".")
+            if PZ.active():
+                yield Say("", "El Viejo Pescador no lo va a prestar hasta que le lleves ese ojo de cíclope.")
+            else:
+                yield Say("", "Es del Viejo Pescador, el humano del puesto de pescado. Capaz que si le hacés un favor...")
             return
         if self._lucky_dock_ready():                             # #8: el gnomo del muelle todavia esta seco
-            yield from self.lucky_dock(with_quiz=False)
+            yield from self.lucky_dock(escort=False)
             return
         if G.level < self.FISHER_LEVEL:
             yield from self.fisher_warning(WHO)
@@ -887,18 +1016,18 @@ class Story:
         return None
 
     def dock_gnome_talk(self):
-        yield Say("Gnomo del muelle", "Cuido el barco del Viejo Pesquero. Nadie sube sin su permiso, ¿eh?")
+        yield Say("Gnomo del muelle", "Cuido el barco del Viejo Pescador. Nadie sube sin su permiso, ¿eh?")
         if G.sea.get("permit"):
             yield Say("Gnomo del muelle", "...Ah, vos tenés permiso. Igual te estoy mirando.")
 
-    def lucky_dock(self, with_quiz):
+    def lucky_dock(self, escort):
         """Con Lucky comprado y SIGUIENDOTE: el viejo te acompaña hasta el barco, el gnomo que lo cuida grita
         "¡CUIDADO!" / "¡BOLA DE PELOS GIGANTE!", el heroe y el viejo miran hacia atras, Lucky llega RODANDO en modo
         bola, tira al gnomo al agua, salta al barco y se duerme. El viejo: "¿En serio compraste a esa bola de pelos?"
         y zarpan. Sin Lucky siguiendote este guion no se usa (flujo normal intacto)."""
         g = self.g
         w = g.world
-        WHO = "Viejo Pesquero"
+        WHO = "Viejo Pescador"
         p = w.player
         fi = w.fisher
         gn = w.dock_gnome
@@ -910,8 +1039,8 @@ class Story:
         if dist(lk.x, lk.y, 1000, 1000) > 420:                   # muy lejos: queda a la vista, en la arena
             lk.x, lk.y = 940, 1000
         # 1) el viejo te acompaña hasta el barco
-        if with_quiz:
-            yield Say(WHO, "Vení, mijo. Te acompaño hasta el barco.", at=fi)
+        if escort:
+            yield Say(WHO, "Vení, extranjero. Te acompaño hasta el barco.", at=fi)
             route = [(1000, 1012), (1000, 1100), (1000, 1150)]
         else:
             yield Say(WHO, "¡Mijo! Esperá, que te acompaño hasta el barco.", at=fi)
@@ -1004,7 +1133,7 @@ class Story:
         w.add(wet_gnome_obj(w, x1, y1, gn.var))
         yield Say("Gnomo del muelle", "¡¡GLUB!! ¡Mi gorro nuevo!", at=Obj(x1 - 14, y1 + 6))
         # 6) Lucky SALTA al barco hecho bola (gira en el aire), aterriza aplastandose, se desenrosca, se echa como un
-        #    pancito y se DUERME (respira; pose de pixel art lucky_sleep_art) ANTES de la linea del Viejo Pesquero.
+        #    pancito y se DUERME (respira; pose de pixel art lucky_sleep_art) ANTES de la linea del Viejo Pescador.
         sx, sy = lk.x, lk.y
         bx, by = 1150, 1203                                      # base por delante del casco: se dibuja ENCIMA
         deck_lift = 30                                           # ... y se ve parado sobre la cubierta

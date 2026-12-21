@@ -1,4 +1,4 @@
-"""Datos del juego: clases, objetos (assets/items.json), perks, comidas, pesca, noticias, dialogos del pescador."""
+"""Datos del juego: clases, objetos (assets/items.json), perks, comidas, pesca y noticias."""
 import json, random
 from .core import res
 
@@ -21,6 +21,15 @@ CLASSES["nigromante"] = dict(n="Nigromante", hp=92, dmg=9, spd=158, cd=0.55, rng
                              skill="Alzar no-muertos", desc="Brujo oscuro: invoca muertos y drena almas con maná.",
                              tint=(255, 255, 255), locked=True)
 LOCKED_CLASSES = ["nigromante"]
+# EQUIPO INICIAL por clase (State.start_kit): arma basica de la clase + ropa con stats base (Tunica de cuero).
+# Todo personaje nuevo arranca con las dos cosas YA EQUIPADAS (no en la mochila).
+START_KIT = {"guerrero": ("e1", "ar1"), "mago": ("m1", "ar1"), "druida": ("d1", "ar1"), "asesino": ("a1", "ar1"),
+             "tirador": ("t1", "ar1"), "nigromante": (None, "ar1")}
+BAG_CELLS = 9 * 4                 # casillas de la mochila (ui.InventoryUI: grilla 9x4)
+# A PUÑOS: con el hueco de arma VACIO, cualquier clase pega trompadas (ataque fisico cuerpo a cuerpo corto).
+# mult = fraccion del daño base de la clase; rng = alcance (px); arc = arco del golpe (rad); cd = segundos por golpe.
+FIST = dict(mult=0.6, rng=46, arc=1.5, cd=0.36)
+FISTS = "__punos__"                # marca de "sin arma" en la clave del rig (gear.gear_key)
 
 # ---- HABILIDADES por clase: (accion de tecla, nombre, nombre corto para el HUD, coste, descripcion)
 # El coste se paga con el recurso PROPIO de cada clase (SKILL_RES): solo el Guerrero usa Furia; el Mago, Mana;
@@ -109,7 +118,7 @@ HEADWEAR_COL = {"horned": (150, 156, 170), "hood": (100, 60, 170), "circlet": (2
                 "headband": (200, 50, 50)}
 
 CRIT_MULT = 2.0      # (se mantiene por compatibilidad; el real es G.crit_mult() por clase)
-SLOT_NAMES = {"w": "Arma", "a": "Armadura", "r": "Anillo"}   # sin ranura Herramienta: la caña se usa sola al pescar
+SLOT_NAMES = {"w": "Arma", "a": "Armadura", "r": "Anillo"}   # la CAÑA de pescar se equipa en el hueco de Arma
 ROD_IDS = ("zr3", "zr2", "zr1")                               # de la mejor a la peor
 PERKS = {  # id: (nombre, color, descripcion)
     "fire": ("Fuego", (255, 130, 50), "Quema a los enemigos"),
@@ -200,10 +209,15 @@ def item_name(i):
     return item(i)["n"]
 
 
+def is_rod(i):
+    """True si el objeto es una caña de pescar (zr1 / zr2 / zr3)."""
+    return bool(i) and i.split("_")[0] in ROD_IDS
+
+
 def slot_of(i):
     t = item(i)["t"]
-    if i.split("_")[0] in ROD_IDS:                          # las CAÑAS no se equipan: el heroe la saca al pescar
-        return ""
+    if is_rod(i):                                           # las CAÑAS van al hueco de ARMAS (cualquier clase)
+        return "w"
     return t if t in SLOT_NAMES else ""
 
 
@@ -249,10 +263,3 @@ NEWS_REAL = ["Se inaugura la nueva feria gnoma: entrada libre.", "El precio del 
              "Récord de ventas de gorros puntiagudos en la plaza.", "El alcalde Bartolo anuncia obras en el muelle."]
 NEWS_FAKE = ["ÚLTIMO MOMENTO: 'elgomez' fue visto en el cuartel con una moto.", "Un gato naranja redondo se comió la plaza entera. Hay que esperar.",
              "Felipe y Anna reservan mesa; el pedido de la moto sigue en camino.", "¿Te acordás cuando te la metí? - editorial del Noticiero Gnomo (sin pruebas)."]
-
-QUIZ = [
-    ("Pregunta uno, mijo: ¿te la saco?", ["Sí", "No"], ["¡La caña, mijo! ¿Qué pensaste? Jejeje.", "Ayyyyy casii jejeje. ¿Qué pensaste vos?"]),
-    ("¿Qué pesa más, un kilo de plumas o un kilo de anzuelos?", ["Plumas", "Anzuelos", "Pesan lo mismo"],
-     ["Mmm, no.", "Pinchás, mijo.", "Jejeje, esa es la respuesta fácil."]),
-    ("Si un pez se cae al agua... ¿se moja?", ["Sí", "No", "Depende del pez"], ["¡Qué obvio!", "Jejeje, sabihondo.", "Un filósofo, mijo."]),
-]
